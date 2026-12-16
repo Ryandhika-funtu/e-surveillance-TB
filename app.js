@@ -23,8 +23,34 @@ const ICO = {
   list: `<svg class="ico ico-lg" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/></svg>`,
   admin: `<svg class="ico ico-lg" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`,
   dl: `<svg class="ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
+  excel: `<svg class="ico ico-lg" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 13l6 6"/><path d="M15 13l-6 6"/></svg>`,
+  pdf: `<svg class="ico ico-lg" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M8 16v-4h2a1.5 1.5 0 0 1 0 3H8"/><path d="M14 16v-4h1.5a1.5 1.5 0 0 1 0 3H14"/></svg>`,
+  tbl: `<svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="9" x2="9" y2="21"/></svg>`,
+  card: `<svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/></svg>`,
   login: `<svg class="ico" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>`
 };
+
+function getItemBadgeClass(item) {
+  const v = String(item || '').trim().toUpperCase();
+  if (v === 'SYSTEM') return 'pill-item-system';
+  if (v === 'CABIN') return 'pill-item-cabin';
+  if (v === 'STRUCTURE') return 'pill-item-structure';
+  return 'pill-item-nonac';
+}
+
+function wrapAxisLabel(str, maxLen = 28) {
+  const words = String(str || '').split(/\s+/);
+  const lines = [];
+  let cur = '';
+  words.forEach(w => {
+    if (!cur) cur = w;
+    else if ((cur + ' ' + w).length <= maxLen) cur += ' ' + w;
+    else { lines.push(cur); cur = w; }
+  });
+  if (cur) lines.push(cur);
+  return lines.length > 1 ? lines : (lines[0] || '');
+}
+
 
 if (window.Chart && window.ChartDataLabels) {
   Chart.register(ChartDataLabels);
@@ -617,7 +643,193 @@ function inputView() {
 }
 
 // ----------------------------------------------------------------------------
-// LIST FINDINGS, SINGLE SMART SEARCH, SORTABLE TABLE / CARD & FEEDBACK
+// SHARED HELPERS: FEEDBACK MODAL, FINDING CARD & EXPORT OPTIONS
+// ----------------------------------------------------------------------------
+function triggerDownloadExport(fmt, ids = null) {
+  return run(async () => {
+    const payload = { fmt };
+    if (Array.isArray(ids) && ids.length) payload.ids = ids;
+    const res = await api('export', payload);
+    const bin = atob(res.base64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bytes], { type: res.mimeType }));
+    a.download = res.fileName;
+    a.click();
+    toast('File ' + res.fileName + ' berhasil diunduh');
+  });
+}
+
+function promptExportModal(fmt, filteredIds, totalAllCount) {
+  const prev = $('#expOptMd');
+  if (prev) prev.remove();
+
+  const ov = document.createElement('div');
+  ov.id = 'expOptMd';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);backdrop-filter:blur(2px);z-index:65;display:flex;align-items:center;justify-content:center;padding:16px';
+  ov.innerHTML = `
+    <div class="sub-box" style="max-width:400px">
+      <h3>Export Laporan ${fmt.toUpperCase()}</h3>
+      <p style="font-size:12.5px;color:var(--muted);margin-bottom:14px">
+        Pilih cakupan data yang ingin diunduh:
+      </p>
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <button type="button" class="p" id="expOptFiltered">Sesuai Filter Saat Ini (${filteredIds.length} Data)</button>
+        <button type="button" class="s" id="expOptAll">Semua Data (${totalAllCount} Data)</button>
+        <button type="button" class="s" id="expOptCancel" style="margin-top:4px;color:var(--muted)">Batal</button>
+      </div>
+    </div>`;
+  document.body.append(ov);
+
+  $('#expOptCancel').onclick = () => ov.remove();
+  ov.onclick = e => { if (e.target === ov) ov.remove(); };
+  $('#expOptFiltered').onclick = () => {
+    ov.remove();
+    if (!filteredIds.length) { toast('Tidak ada data pada filter saat ini'); return; }
+    triggerDownloadExport(fmt, filteredIds);
+  };
+  $('#expOptAll').onclick = () => {
+    ov.remove();
+    triggerDownloadExport(fmt, null);
+  };
+}
+
+function openFeedbackModal(ids, onDone = null) {
+  if (!ids.length) return;
+  const canRespond = Boolean(me && (me.r === 'admin' || me.r === 'responder'));
+  if (!me) {
+    authModal('Silakan login sebagai Action Responder untuk mengisi tindak lanjut temuan.', () => openFeedbackModal(ids, onDone));
+    return;
+  }
+  if (!canRespond) {
+    toast('Akses ditolak: Hanya Action Responder yang dapat mengisi tindak lanjut');
+    return;
+  }
+
+  const prev = $('#fbMd');
+  if (prev) prev.remove();
+
+  let fbPhoto = '';
+  const lockedDiv = (me.div || '-').toUpperCase();
+  const isSingle = ids.length === 1;
+  const singleItem = isSingle ? state.findings.find(x => x.id === ids[0]) : null;
+
+  const ov = document.createElement('div');
+  ov.id = 'fbMd';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.6);backdrop-filter:blur(2px);z-index:65;display:flex;align-items:center;justify-content:center;padding:16px';
+  ov.innerHTML = `
+    <div class="sheet">
+      <h3>${isSingle ? `Tindak Lanjut Temuan (${esc(ids[0])})` : `Tindak Lanjut Massal (${ids.length} Temuan)`}</h3>
+      ${isSingle && singleItem ? `
+        <div style="background:#F8FAFC;border:1px solid var(--border);border-radius:9px;padding:10px;margin-bottom:12px;font-size:12px">
+          <div><b>${esc(singleItem.ac || '-')}</b> &bull; ${esc(singleItem.area)} (${esc(singleItem.darea || '-')})</div>
+          <div class="kat-title" style="margin-top:4px">${esc(singleItem.kat)}</div>
+          <div class="sub-title">&rarr; ${esc(singleItem.sub)}</div>
+          <div style="color:#334155;margin-top:4px">${esc(singleItem.desc || '-')}</div>
+        </div>
+      ` : `<p style="font-size:12px;color:var(--muted)">ID Terpilih: <b>${esc(ids.join(', '))}</b></p>`}
+
+      <label>Unit Penindak Lanjut (Terkunci Sesuai Profil Akun)
+        <input type="text" value="${esc(lockedDiv)}" readonly>
+      </label>
+
+      <label>Tindakan Perbaikan / Corrective Action <span style="color:var(--red)">*</span>
+        <textarea id="fbText" rows="3" placeholder="TULISKAN TINDAKAN PERBAIKAN..."></textarea>
+      </label>
+
+      <label>Foto Bukti Perbaikan (Opsional)
+        <input type="file" id="fbFile" accept="image/*" capture="environment">
+      </label>
+
+      <div class="row" style="margin-top:14px">
+        <button type="button" class="s" id="closeFb" style="flex:1">Batal</button>
+        <button type="button" class="p" id="submitFb" style="flex:1">Simpan &amp; Close (${ids.length})</button>
+      </div>
+    </div>`;
+  document.body.append(ov);
+
+  $('#fbFile').onchange = async e => {
+    if (e.target.files[0]) fbPhoto = await compressImage(e.target.files[0]);
+  };
+  $('#closeFb').onclick = () => ov.remove();
+  $('#submitFb').onclick = () => run(async () => {
+    await api('submit_feedback', {
+      ids,
+      div: lockedDiv,
+      fb: $('#fbText').value.trim().toUpperCase(),
+      fbphoto: fbPhoto
+    });
+    await loadAll();
+    ov.remove();
+    toast(`${ids.length} temuan berhasil di-CLOSE`);
+    if (typeof onDone === 'function') onDone();
+    else go(view);
+  });
+}
+
+function renderFindingCardHtml(f, { today, repInfo, canRespond, canInteractOpen, selectedIds = null, allowCheckbox = false }) {
+  const sDisp = fmtDateEn(f.sdate);
+  const dIso = parseIsoDate(f.ddate);
+  const dDisp = fmtDateEn(f.ddate);
+  const isOverdue = f.status === 'OPEN' && dIso && dIso < today;
+  const isDueToday = f.status === 'OPEN' && dIso === today;
+  const repStat = repInfo.byId[f.id] || null;
+  const clickable = canInteractOpen && f.status === 'OPEN';
+  const itemCls = getItemBadgeClass(f.item);
+
+  return `
+    <div class="item ${f.status === 'CLOSED' ? 'closed' : ''} ${clickable ? 'can-click' : ''}" data-open-id="${clickable ? esc(f.id) : ''}">
+      <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px">
+        <div style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap">
+          ${allowCheckbox && canRespond && f.status === 'OPEN' ? `<input type="checkbox" class="sel-f" data-id="${esc(f.id)}" ${selectedIds && selectedIds.has(f.id) ? 'checked' : ''}>` : ''}
+          <b style="font-size:13.5px;color:var(--navy)">${esc(f.id)}</b>
+          <span style="color:var(--muted)">&bull;</span>
+          <b style="color:var(--blue)">${esc(f.ac || '-')}</b>
+          <span class="pill ${itemCls}">${esc(f.item || '-')}</span>
+        </div>
+        <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
+          ${repStat ? `<span class="pill ${repStat.unit ? 'pill-rep' : 'pill-rep-global'}">${repStat.unit ? 'REPETITIVE UNIT' : 'REPETITIVE GLOBAL'}</span>` : ''}
+          ${isOverdue ? '<span class="pill pill-due">OVERDUE</span>' : ''}
+          ${isDueToday ? '<span class="pill pill-pending">DUE TODAY</span>' : ''}
+          <span class="badge ${f.status === 'CLOSED' ? 'ok' : ''}">${esc(f.status)}</span>
+        </div>
+      </div>
+
+      <div style="font-size:12px;color:var(--muted);margin-bottom:8px;display:flex;flex-wrap:wrap;gap:6px 14px">
+        <span>Area: <b style="color:var(--text)">${esc(f.area)}</b></span>
+        <span>Detail Area: <b style="color:var(--text)">${esc(f.darea || '-')}</b></span>
+        <span>Date: <b style="color:var(--text)">${esc(sDisp)}</b></span>
+        <span>Due Date: <b style="color:${isOverdue ? 'var(--red)' : 'var(--text)'}">${esc(dDisp)}</b></span>
+      </div>
+
+      <div style="margin-bottom:6px">
+        <div class="kat-title">${esc(f.kat)}</div>
+        <div class="sub-title">&rarr; ${esc(f.sub)}</div>
+      </div>
+
+      <div style="font-size:13px;color:#1e293b;margin-bottom:10px;background:#F8FAFC;padding:8px 10px;border-radius:8px;border:1px solid var(--border)">
+        ${esc(f.desc || '-')}
+      </div>
+
+      <div style="font-size:12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+        <span>UIC: <b>${esc(f.uic)}</b> &bull; Inspector: <b>${esc(f.cby || '-')}</b>${f.div ? ` &bull; Unit Respon: <b>${esc(f.div)}</b>` : ''}</span>
+        <span style="display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap">
+          ${clickable ? `<b style="color:var(--blue);font-size:12px">${me ? 'Ketuk kartu untuk tindak lanjut &rarr;' : 'Login untuk tindak lanjut &rarr;'}</b>` : ''}
+          ${f.photo ? `<a href="${esc(f.photo)}" target="_blank" class="photo-pill-btn temuan">${ICO.cam}<span>Foto Temuan</span></a>` : ''}
+          ${f.fbphoto ? `<a href="${esc(f.fbphoto)}" target="_blank" class="photo-pill-btn perbaikan">${ICO.gal}<span>Foto Perbaikan</span></a>` : ''}
+        </span>
+      </div>
+
+      ${f.status === 'CLOSED' ? `
+        <div style="margin-top:9px;padding:9px 11px;background:#ECFDF5;border:1px solid #A7F3D0;border-radius:8px;font-size:12px;color:#065F46">
+          <b>Tindakan Perbaikan (${esc(f.fbby)} - ${esc(f.div || '-')}):</b> ${esc(f.fb)}
+        </div>` : ''}
+    </div>`;
+}
+
+// ----------------------------------------------------------------------------
+// LIST FINDINGS, FILTERS, SORTABLE TABLE / CARD & FEEDBACK
 // ----------------------------------------------------------------------------
 function listView() {
   const selectedIds = new Set();
@@ -625,80 +837,31 @@ function listView() {
   let viewMode = isDesktop() ? 'table' : 'card';
   let sortKey = 'sdate';
   let sortDir = 'desc';
+  let statusFilter = 'ALL';
+  let uicFilter = 'ALL';
+  let currentFilteredIds = [];
 
   const canRespond = Boolean(me && (me.r === 'admin' || me.r === 'responder'));
   const canInteractOpen = !me || canRespond;
 
-  const openFeedbackModal = ids => {
-    if (!ids.length) return;
-    if (!me) {
-      authModal('Silakan login sebagai Action Responder untuk mengisi tindak lanjut temuan.', () => listView());
-      return;
-    }
-    if (!canRespond) {
-      toast('Akses ditolak: Hanya Action Responder yang dapat mengisi tindak lanjut');
-      return;
-    }
-
-    let fbPhoto = '';
-    const lockedDiv = (me.div || '-').toUpperCase();
-    const isSingle = ids.length === 1;
-    const singleItem = isSingle ? state.findings.find(x => x.id === ids[0]) : null;
-
-    const ov = document.createElement('div');
-    ov.id = 'md';
-    ov.innerHTML = `
-      <div class="sheet">
-        <h3>${isSingle ? `Tindak Lanjut Temuan (${esc(ids[0])})` : `Tindak Lanjut Massal (${ids.length} Temuan)`}</h3>
-        ${isSingle && singleItem ? `
-          <div style="background:#F8FAFC;border:1px solid var(--border);border-radius:9px;padding:10px;margin-bottom:12px;font-size:12px">
-            <div><b>${esc(singleItem.ac || '-')}</b> &bull; ${esc(singleItem.area)} (${esc(singleItem.darea || '-')})</div>
-            <div style="font-weight:700;margin-top:3px">${esc(singleItem.kat)} &rarr; ${esc(singleItem.sub)}</div>
-            <div style="color:#334155;margin-top:2px">${esc(singleItem.desc || '-')}</div>
-          </div>
-        ` : `<p style="font-size:12px;color:var(--muted)">ID Terpilih: <b>${esc(ids.join(', '))}</b></p>`}
-
-        <label>Unit Penindak Lanjut (Terkunci Sesuai Profil Akun)
-          <input type="text" value="${esc(lockedDiv)}" readonly>
-        </label>
-
-        <label>Tindakan Perbaikan / Corrective Action <span style="color:var(--red)">*</span>
-          <textarea id="fbText" rows="3" placeholder="TULISKAN TINDAKAN PERBAIKAN..."></textarea>
-        </label>
-
-        <label>Foto Bukti Perbaikan (Opsional)
-          <input type="file" id="fbFile" accept="image/*" capture="environment">
-        </label>
-
-        <div class="row" style="margin-top:14px">
-          <button type="button" class="s" id="closeFb" style="flex:1">Batal</button>
-          <button type="button" class="p" id="submitFb" style="flex:1">Simpan &amp; Close (${ids.length})</button>
-        </div>
-      </div>`;
-    document.body.append(ov);
-
-    $('#fbFile').onchange = async e => {
-      if (e.target.files[0]) fbPhoto = await compressImage(e.target.files[0]);
-    };
-    $('#closeFb').onclick = () => ov.remove();
-    $('#submitFb').onclick = () => run(async () => {
-      await api('submit_feedback', {
-        ids,
-        div: lockedDiv,
-        fb: $('#fbText').value.trim().toUpperCase(),
-        fbphoto: fbPhoto
-      });
-      await loadAll();
-      ov.remove();
-      toast(`${ids.length} temuan berhasil di-CLOSE`);
-      listView();
-    });
-  };
+  const allUics = Array.from(new Set([
+    ...(state.uics || []),
+    ...(state.findings || []).map(x => String(x.uic || '').trim().toUpperCase()).filter(Boolean)
+  ])).sort();
 
   app.innerHTML = `
     <div class="card">
       <div class="search-bar">
-        <input id="qSearch" placeholder="CARI ID, TANGGAL (DD MMM YYYY), A/C REG, AREA, UIC, STATUS, KATEGORI, ATAU NAMA...">
+        <input id="qSearch" placeholder="CARI ID, TANGGAL, A/C REG, AREA, DETAIL AREA, KATEGORI, ATAU NAMA...">
+        <select id="fStatusList" aria-label="Filter Status">
+          <option value="ALL">STATUS: SEMUA</option>
+          <option value="OPEN">STATUS: OPEN</option>
+          <option value="CLOSED">STATUS: CLOSED</option>
+        </select>
+        <select id="fUicList" aria-label="Filter UIC">
+          <option value="ALL">UIC: SEMUA UNIT</option>
+          ${allUics.map(u => `<option value="${esc(u)}">UIC: ${esc(u)}</option>`).join('')}
+        </select>
         <button type="button" class="s" id="btnResetList">Reset</button>
       </div>
 
@@ -710,10 +873,13 @@ function listView() {
             </button>` : ''}
           <span id="lblCountList" style="font-size:12px;font-weight:700;color:var(--muted)"></span>
         </div>
-        <div class="row" style="margin:0">
-          <button type="button" class="s" id="btnToggleView">${viewMode === 'table' ? 'Tampilan Card' : 'Tampilan Tabel'}</button>
-          <button type="button" class="ex" id="expXlsx">${ICO.dl}<span>Excel</span></button>
-          <button type="button" class="s" id="expPdf">${ICO.dl}<span>PDF</span></button>
+        <div class="row" style="margin:0;align-items:center">
+          <div class="view-switch" role="group" aria-label="Mode Tampilan">
+            <button type="button" id="swTable" class="${viewMode === 'table' ? 'active' : ''}">${ICO.tbl}<span>Tabel</span></button>
+            <button type="button" id="swCard" class="${viewMode === 'card' ? 'active' : ''}">${ICO.card}<span>Card</span></button>
+          </div>
+          <button type="button" class="btn-sq xlsx" id="expXlsx" title="Export Excel">${ICO.excel}</button>
+          <button type="button" class="btn-sq pdf" id="expPdf" title="Export PDF">${ICO.pdf}</button>
         </div>
       </div>
     </div>
@@ -730,15 +896,17 @@ function listView() {
 
   const renderList = () => {
     const q = $('#qSearch').value.trim().toUpperCase();
-    const repSet = computeRepetitiveSet(state.findings);
+    const repInfo = computeRepetitiveAnalysis(state.findings);
 
     const filtered = state.findings
       .filter(f => {
+        if (statusFilter !== 'ALL' && String(f.status || '').toUpperCase() !== statusFilter) return false;
+        if (uicFilter !== 'ALL' && String(f.uic || '').toUpperCase() !== uicFilter) return false;
         if (!q) return true;
         const sIso = parseIsoDate(f.sdate);
         const dIso = parseIsoDate(f.ddate);
         const isOverdue = f.status === 'OPEN' && dIso && dIso < today;
-        const isRep = repSet.has(f.id);
+        const isRep = Boolean(repInfo.byId[f.id]);
         const searchable = [
           f.id, sIso, fmtDateEn(sIso), dIso, fmtDateEn(dIso), f.ac, f.area, f.darea, f.item,
           f.kat, f.sub, f.uic, f.div, f.status, f.desc, f.cby, f.fbby,
@@ -758,10 +926,11 @@ function listView() {
         return sortDir === 'asc' ? cmp : -cmp;
       });
 
+    currentFilteredIds = filtered.map(x => x.id);
     if ($('#lblCountList')) $('#lblCountList').textContent = `${filtered.length} dari ${state.findings.length} temuan`;
 
     if (!filtered.length) {
-      $('#findingList').innerHTML = '<div class="card">Tidak ada data temuan sesuai kata kunci pencarian.</div>';
+      $('#findingList').innerHTML = '<div class="card">Tidak ada data temuan sesuai filter yang dipilih.</div>';
       return;
     }
 
@@ -769,11 +938,22 @@ function listView() {
       $('#findingList').innerHTML = `
         <div class="tbl-wrap">
           <table class="data-tbl">
+            <colgroup>
+              ${canRespond ? '<col style="width:44px">' : ''}
+              <col style="width:138px">
+              <col style="width:105px">
+              <col style="width:155px">
+              <col style="width:270px">
+              <col style="width:125px">
+              <col style="width:185px">
+              <col style="width:125px">
+            </colgroup>
             <thead>
               <tr>
-                ${canRespond ? '<th style="width:36px">Pilih</th>' : ''}
-                <th class="sortable" data-sort="sdate">ID &amp; Tanggal ${sortArrow('sdate')}</th>
-                <th class="sortable" data-sort="ac">A/C &amp; Lokasi ${sortArrow('ac')}</th>
+                ${canRespond ? '<th style="text-align:center">Pilih</th>' : ''}
+                <th class="sortable" data-sort="sdate">ID &amp; Date ${sortArrow('sdate')}</th>
+                <th class="sortable" data-sort="ddate">Due Date ${sortArrow('ddate')}</th>
+                <th class="sortable" data-sort="ac">A/C &amp; Area ${sortArrow('ac')}</th>
                 <th class="sortable" data-sort="kat">Kategori &amp; Temuan ${sortArrow('kat')}</th>
                 <th class="sortable" data-sort="uic">UIC &amp; Inspector ${sortArrow('uic')}</th>
                 <th class="sortable" data-sort="status">Status &amp; Tindak Lanjut ${sortArrow('status')}</th>
@@ -787,40 +967,47 @@ function listView() {
                 const dDisp = fmtDateEn(f.ddate);
                 const isOverdue = f.status === 'OPEN' && dIso && dIso < today;
                 const isDueToday = f.status === 'OPEN' && dIso === today;
-                const isRep = repSet.has(f.id);
+                const repStat = repInfo.byId[f.id] || null;
                 const clickable = canInteractOpen && f.status === 'OPEN';
+                const itemCls = getItemBadgeClass(f.item);
                 return `
                   <tr class="${clickable ? 'can-click' : ''}" data-open-id="${clickable ? esc(f.id) : ''}">
-                    ${canRespond ? `<td>${f.status === 'OPEN' ? `<input type="checkbox" class="sel-f" data-id="${esc(f.id)}" ${selectedIds.has(f.id) ? 'checked' : ''} style="width:17px;height:17px;margin:0">` : ''}</td>` : ''}
+                    ${canRespond ? `<td style="text-align:center">${f.status === 'OPEN' ? `<input type="checkbox" class="sel-f" data-id="${esc(f.id)}" ${selectedIds.has(f.id) ? 'checked' : ''}>` : ''}</td>` : ''}
                     <td>
-                      <b>${esc(f.id)}</b><br>
-                      <small style="color:var(--muted)">Date: ${esc(sDisp)}<br>Due: <b>${esc(dDisp)}</b></small>
+                      <b style="color:var(--navy)">${esc(f.id)}</b><br>
+                      <small style="color:var(--muted)">${esc(sDisp)}</small>
+                    </td>
+                    <td>
+                      <b style="color:${isOverdue ? 'var(--red)' : 'var(--text)'}">${esc(dDisp)}</b>
+                      ${isOverdue ? '<div style="margin-top:4px"><span class="pill pill-due">OVERDUE</span></div>' : ''}
+                      ${isDueToday ? '<div style="margin-top:4px"><span class="pill pill-pending">DUE TODAY</span></div>' : ''}
                     </td>
                     <td>
                       <b style="color:var(--blue)">${esc(f.ac || '-')}</b><br>
-                      <span style="font-size:12px">${esc(f.area)}</span><br>
-                      <small style="color:var(--muted)">${esc(f.darea || '-')}</small>
+                      <span style="font-size:12px;font-weight:600">${esc(f.area)}</span><br>
+                      <small style="color:var(--muted)">Detail: ${esc(f.darea || '-')}</small>
                     </td>
-                    <td style="max-width:300px">
-                      <span class="pill pill-inspector" style="margin-bottom:3px">${esc(f.item)}</span>
-                      <div style="font-weight:700;font-size:12px">${esc(f.kat)} &rarr; ${esc(f.sub)}</div>
-                      <div style="font-size:12px;color:#334155;margin-top:2px">${esc(f.desc || '-')}</div>
+                    <td>
+                      <span class="pill ${itemCls}" style="margin-bottom:4px">${esc(f.item)}</span>
+                      <div class="kat-title">${esc(f.kat)}</div>
+                      <div class="sub-title">&rarr; ${esc(f.sub)}</div>
+                      <div style="font-size:12px;color:#334155;margin-top:4px">${esc(f.desc || '-')}</div>
                     </td>
                     <td>
                       <b>UIC: ${esc(f.uic)}</b><br>
-                      <small style="color:var(--muted)">Inspector: ${esc(f.cby || '-')}</small>
+                      <small style="color:var(--muted)">${esc(f.cby || '-')}</small>
                     </td>
                     <td>
                       <span class="badge ${f.status === 'CLOSED' ? 'ok' : ''}">${esc(f.status)}</span>
-                      ${clickable ? `<div style="font-size:10.5px;color:var(--blue);font-weight:700;margin-top:3px">${me ? 'Klik baris untuk tindak lanjut' : 'Login untuk tindak lanjut'}</div>` : ''}
-                      ${isOverdue ? '<div style="margin-top:4px"><span class="pill pill-due">OVERDUE</span></div>' : ''}
-                      ${isDueToday ? '<div style="margin-top:4px"><span class="pill pill-pending">DUE TODAY</span></div>' : ''}
-                      ${isRep ? '<div style="margin-top:4px"><span class="pill pill-rep">REPETITIVE</span></div>' : ''}
+                      ${repStat ? `<div style="margin-top:4px"><span class="pill ${repStat.unit ? 'pill-rep' : 'pill-rep-global'}">${repStat.unit ? 'REPETITIVE UNIT' : 'REPETITIVE GLOBAL'}</span></div>` : ''}
+                      ${clickable ? `<div style="font-size:11px;color:var(--blue);font-weight:700;margin-top:4px">${me ? 'Klik baris untuk respon' : 'Login untuk respon'}</div>` : ''}
                       ${f.status === 'CLOSED' ? `<div style="font-size:11px;color:#065f46;margin-top:4px"><b>${esc(f.fbby)} (${esc(f.div || '-')}):</b> ${esc(f.fb)}</div>` : ''}
                     </td>
-                    <td style="white-space:nowrap">
-                      ${f.photo ? `<a href="${esc(f.photo)}" target="_blank">Temuan</a>` : '-'}
-                      ${f.fbphoto ? `<br><a href="${esc(f.fbphoto)}" target="_blank">Perbaikan</a>` : ''}
+                    <td>
+                      <div style="display:flex;flex-direction:column;gap:5px;align-items:flex-start">
+                        ${f.photo ? `<a href="${esc(f.photo)}" target="_blank" class="photo-pill-btn temuan">${ICO.cam}<span>Temuan</span></a>` : '<span style="color:var(--muted)">-</span>'}
+                        ${f.fbphoto ? `<a href="${esc(f.fbphoto)}" target="_blank" class="photo-pill-btn perbaikan">${ICO.gal}<span>Perbaikan</span></a>` : ''}
+                      </div>
                     </td>
                   </tr>`;
               }).join('')}
@@ -837,47 +1024,9 @@ function listView() {
         };
       });
     } else {
-      $('#findingList').innerHTML = filtered.map(f => {
-        const sDisp = fmtDateEn(f.sdate);
-        const dIso = parseIsoDate(f.ddate);
-        const dDisp = fmtDateEn(f.ddate);
-        const isOverdue = f.status === 'OPEN' && dIso && dIso < today;
-        const isDueToday = f.status === 'OPEN' && dIso === today;
-        const isRep = repSet.has(f.id);
-        const clickable = canInteractOpen && f.status === 'OPEN';
-        return `
-        <div class="item ${f.status === 'CLOSED' ? 'closed' : ''} ${clickable ? 'can-click' : ''}" data-open-id="${clickable ? esc(f.id) : ''}">
-          <div class="row" style="justify-content:space-between;align-items:center">
-            <div style="display:inline-flex;align-items:center;gap:8px">
-              ${canRespond && f.status === 'OPEN' ? `<input type="checkbox" class="sel-f" data-id="${esc(f.id)}" ${selectedIds.has(f.id) ? 'checked' : ''} style="width:18px;height:18px;margin:0">` : ''}
-              <b>${esc(f.id)}</b> &bull; <span style="color:var(--blue)">${esc(f.ac || '-')}</span>
-            </div>
-            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-              ${isRep ? '<span class="pill pill-rep">REPETITIVE</span>' : ''}
-              ${isOverdue ? '<span class="pill pill-due">OVERDUE</span>' : ''}
-              ${isDueToday ? '<span class="pill pill-pending">DUE TODAY</span>' : ''}
-              <span class="badge ${f.status === 'CLOSED' ? 'ok' : ''}">${esc(f.status)}</span>
-            </div>
-          </div>
-          <div style="font-size:12px;color:var(--muted);margin-bottom:6px">
-            <b>${esc(f.area)}</b> (${esc(f.darea || '-')}) | Item: <b>${esc(f.item)}</b> | Date: <b>${esc(sDisp)}</b> | Due: <b>${esc(dDisp)}</b>
-          </div>
-          <div style="font-weight:600;margin-bottom:4px">${esc(f.kat)} &rarr; ${esc(f.sub)}</div>
-          <div style="font-size:13px;margin-bottom:8px">${esc(f.desc || '-')}</div>
-          <div style="font-size:12px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px">
-            <span>UIC: <b>${esc(f.uic)}</b> | Inspector: <b>${esc(f.cby || '-')}</b>${f.div ? ` | Unit Penindak Lanjut: <b>${esc(f.div)}</b>` : ''}</span>
-            <span style="display:inline-flex;gap:10px;align-items:center">
-              ${clickable ? `<b style="color:var(--blue)">${me ? 'Ketuk kartu untuk tindak lanjut &rarr;' : 'Login untuk tindak lanjut &rarr;'}</b>` : ''}
-              ${f.photo ? `<a href="${esc(f.photo)}" target="_blank">Foto Temuan</a>` : ''}
-            </span>
-          </div>
-          ${f.status === 'CLOSED' ? `
-            <div style="margin-top:8px;padding:8px;background:#ecfdf5;border-radius:8px;font-size:12px">
-              <b>Tindakan Perbaikan (${esc(f.fbby)} - ${esc(f.div || '-')}):</b> ${esc(f.fb)}
-              ${f.fbphoto ? ` &bull; <a href="${esc(f.fbphoto)}" target="_blank">Foto Perbaikan</a>` : ''}
-            </div>` : ''}
-        </div>`;
-      }).join('');
+      $('#findingList').innerHTML = filtered.map(f =>
+        renderFindingCardHtml(f, { today, repInfo, canRespond, canInteractOpen, selectedIds, allowCheckbox: true })
+      ).join('');
     }
 
     $('#findingList').querySelectorAll('.sel-f').forEach(chk => {
@@ -894,82 +1043,109 @@ function listView() {
       if (!id) return;
       el.onclick = e => {
         if (e.target.closest('a, input, button')) return;
-        openFeedbackModal([id]);
+        openFeedbackModal([id], () => listView());
       };
     });
   };
 
   renderList();
   $('#qSearch').oninput = renderList;
-  $('#btnToggleView').onclick = () => {
-    viewMode = viewMode === 'table' ? 'card' : 'table';
-    $('#btnToggleView').textContent = viewMode === 'table' ? 'Tampilan Card' : 'Tampilan Tabel';
+  $('#fStatusList').onchange = e => { statusFilter = e.target.value; renderList(); };
+  $('#fUicList').onchange = e => { uicFilter = e.target.value; renderList(); };
+
+  $('#swTable').onclick = () => {
+    viewMode = 'table';
+    $('#swTable').classList.add('active');
+    $('#swCard').classList.remove('active');
     renderList();
   };
+  $('#swCard').onclick = () => {
+    viewMode = 'card';
+    $('#swCard').classList.add('active');
+    $('#swTable').classList.remove('active');
+    renderList();
+  };
+
   $('#btnResetList').onclick = () => {
     $('#qSearch').value = '';
+    statusFilter = 'ALL';
+    uicFilter = 'ALL';
+    $('#fStatusList').value = 'ALL';
+    $('#fUicList').value = 'ALL';
     renderList();
   };
 
   if ($('#btnBatchFb')) {
-    $('#btnBatchFb').onclick = () => openFeedbackModal(Array.from(selectedIds));
+    $('#btnBatchFb').onclick = () => openFeedbackModal(Array.from(selectedIds), () => listView());
   }
 
-  const doExport = fmt => run(async () => {
-    const res = await api('export', { fmt });
-    const bin = atob(res.base64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([bytes], { type: res.mimeType }));
-    a.download = res.fileName;
-    a.click();
-    toast('Export ' + fmt.toUpperCase() + ' berhasil diunduh');
-  });
-  $('#expXlsx').onclick = () => doExport('xlsx');
-  $('#expPdf').onclick = () => doExport('pdf');
+  $('#expXlsx').onclick = () => promptExportModal('xlsx', currentFilteredIds, state.findings.length);
+  $('#expPdf').onclick = () => promptExportModal('pdf', currentFilteredIds, state.findings.length);
 }
 
-// ----------------------------------------------------------------------------
-// HELPER REPETITIVE (KEJADIAN BERULANG DALAM 1 MINGGU + 2 HARI = <= 9 HARI)
-// ----------------------------------------------------------------------------
-function computeRepetitiveSet(findings) {
-  const repIds = new Set();
-  const groups = {};
-  (findings || []).forEach(f => {
-    const iso = parseIsoDate(f.sdate);
-    if (!iso) return;
-    const ms = Date.parse(iso + 'T00:00:00Z');
-    if (isNaN(ms)) return;
-    const key = [f.uic || '', f.kat || '', f.sub || ''].map(x => String(x).trim().toUpperCase()).join('||');
-    if (!groups[key]) groups[key] = [];
-    groups[key].push({ id: f.id, ms });
-  });
 
-  const WINDOW_MS = 9 * 86400000; // 1 minggu (7 hari) + 2 hari = 9 hari
-  Object.values(groups).forEach(arr => {
-    if (arr.length < 2) return;
-    arr.sort((a, b) => a.ms - b.ms);
-    for (let i = 0; i < arr.length; i++) {
-      for (let j = i + 1; j < arr.length; j++) {
-        if (arr[j].ms - arr[i].ms <= WINDOW_MS) {
-          repIds.add(arr[i].id);
-          repIds.add(arr[j].id);
-        } else {
-          break;
+// ----------------------------------------------------------------------------
+// HELPER REPETITIVE: > 3 KALI DALAM <= 9 HARI AKTIF (AUTO-RESET SETELAH 9 HARI)
+// MENCakup PENGELOMPOKAN PER UIC DAN GLOBAL LINTAS UIC
+// ----------------------------------------------------------------------------
+function computeRepetitiveAnalysis(findings) {
+  const todayIso = todayWibStr();
+  const todayMs = Date.parse(todayIso + 'T00:00:00Z');
+  const WINDOW_MS = 9 * 86400000; // 7 hari + 2 hari = 9 hari
+
+  const evaluateGroups = keyFn => {
+    const groups = {};
+    (findings || []).forEach(f => {
+      const iso = parseIsoDate(f.sdate);
+      if (!iso) return;
+      const ms = Date.parse(iso + 'T00:00:00Z');
+      if (isNaN(ms)) return;
+      const key = keyFn(f);
+      if (!groups[key]) groups[key] = [];
+      groups[key].push({ id: f.id, ms });
+    });
+
+    const activeIds = new Set();
+    Object.values(groups).forEach(arr => {
+      if (arr.length <= 3) return; // Wajib muncul > 3 kali (minimal 4 kali)
+      arr.sort((a, b) => a.ms - b.ms);
+      for (let i = 0; i < arr.length; i++) {
+        const winEnd = arr[i].ms + WINDOW_MS;
+        const inWin = arr.filter(x => x.ms >= arr[i].ms && x.ms <= winEnd);
+        if (inWin.length > 3) {
+          const latestMs = inWin[inWin.length - 1].ms;
+          // Auto-reset: hanya aktif jika 9 hari dari kejadian terakhir di window belum lewat hari ini
+          if (todayMs <= latestMs + WINDOW_MS) {
+            inWin.forEach(x => activeIds.add(x.id));
+          }
         }
       }
-    }
+    });
+    return activeIds;
+  };
+
+  const unitRepIds = evaluateGroups(f =>
+    [f.uic || '', f.kat || '', f.sub || ''].map(x => String(x).trim().toUpperCase()).join('||')
+  );
+  const globalRepIds = evaluateGroups(f =>
+    [f.kat || '', f.sub || ''].map(x => String(x).trim().toUpperCase()).join('||')
+  );
+
+  const byId = {};
+  (findings || []).forEach(f => {
+    const u = unitRepIds.has(f.id);
+    const g = globalRepIds.has(f.id);
+    if (u || g) byId[f.id] = { unit: u, global: g };
   });
-  return repIds;
+
+  return { unitRepIds, globalRepIds, byId };
 }
 
 // ----------------------------------------------------------------------------
-// DASHBOARD ANALITIK: DYNAMIC DRILL-DOWN, KATEGORI, REPETITIVE & PER UNIT
+// DASHBOARD ANALITIK: STACKED OPEN/CLOSED, DRILL-DOWN CARD & REPETITIVE
 // ----------------------------------------------------------------------------
 function dashView() {
   const today = todayWibStr();
-  const todayDisp = fmtDateEn(today);
   const charts = {};
   const drawChart = (key, sel, cfg) => {
     if (!window.Chart) return;
@@ -984,7 +1160,9 @@ function dashView() {
   let showAllInspector = false;
   let showAllResponder = false;
   let lastFilteredRows = [];
-  let lastRepSet = new Set();
+
+  const canRespond = Boolean(me && (me.r === 'admin' || me.r === 'responder'));
+  const canInteractOpen = !me || canRespond;
 
   const getWeekBounds = iso => {
     const [y, m, d] = iso.split('-').map(Number);
@@ -1012,7 +1190,7 @@ function dashView() {
   const openDrillModal = (title, items, subtitle = '') => {
     const prev = $('#md');
     if (prev) prev.remove();
-    const repSet = computeRepetitiveSet(state.findings);
+    const repInfo = computeRepetitiveAnalysis(state.findings);
 
     const ov = document.createElement('div');
     ov.id = 'md';
@@ -1023,72 +1201,43 @@ function dashView() {
     };
 
     ov.innerHTML = `
-      <div class="sheet drill-sheet" style="max-width:920px;display:flex;flex-direction:column;overflow:hidden;padding:0">
+      <div class="sheet drill-sheet" style="max-width:780px;display:flex;flex-direction:column;overflow:hidden;padding:0">
         <div class="drill-head">
           <div style="min-width:0">
             <h3 style="margin:0">${esc(title)}</h3>
-            <small style="color:var(--muted)">${esc(subtitle || `Menampilkan ${items.length} temuan`)}</small>
+            <small style="color:var(--muted)">${esc(subtitle || `Menampilkan ${items.length} temuan (ketuk item OPEN untuk tindak lanjut)`)}</small>
           </div>
           <button type="button" class="s" id="closeDrillTop" style="padding:6px 12px;flex-shrink:0">Tutup</button>
         </div>
 
-        <div class="drill-body">
-          ${!items.length ? '<div style="padding:16px 0;color:var(--muted)">Tidak ada data temuan pada pilihan ini.</div>' : `
-            <div class="tbl-wrap drill-tbl-wrap">
-              <table class="data-tbl" style="min-width:680px">
-              <thead>
-                <tr>
-                  <th>ID &amp; Tanggal</th>
-                  <th>A/C &amp; Area</th>
-                  <th>Kategori &amp; Checklist</th>
-                  <th>UIC</th>
-                  <th>Status</th>
-                  <th>Foto</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${items.map(f => {
-                  const dIso = parseIsoDate(f.ddate);
-                  const isOverdue = f.status === 'OPEN' && dIso && dIso < today;
-                  const isRep = repSet.has(f.id);
-                  return `
-                    <tr>
-                      <td>
-                        <b>${esc(f.id)}</b><br>
-                        <small style="color:var(--muted)">Date: ${esc(fmtDateEn(f.sdate))}<br>Due: <b>${esc(fmtDateEn(f.ddate))}</b></small>
-                      </td>
-                      <td>
-                        <b style="color:var(--blue)">${esc(f.ac || '-')}</b><br>
-                        <span style="font-size:12px">${esc(f.area)}</span><br>
-                        <small style="color:var(--muted)">${esc(f.darea || '-')}</small>
-                      </td>
-                      <td style="max-width:260px;overflow-wrap:anywhere;word-break:break-word">
-                        <div style="font-weight:700;font-size:12px;line-height:1.35">${esc(f.kat)} &rarr; ${esc(f.sub)}</div>
-                        <div style="font-size:11.5px;color:#334155;margin-top:3px;line-height:1.35">${esc(f.desc || '-')}</div>
-                        <small style="display:block;margin-top:2px;color:var(--muted)">Inspector: ${esc(f.cby || '-')}</small>
-                      </td>
-                      <td><b>${esc(f.uic)}</b></td>
-                      <td>
-                        <span class="badge ${f.status === 'CLOSED' ? 'ok' : ''}">${esc(f.status)}</span>
-                        ${isOverdue ? '<div style="margin-top:3px"><span class="pill pill-due">OVERDUE</span></div>' : ''}
-                        ${isRep ? '<div style="margin-top:3px"><span class="pill pill-rep">REPETITIVE</span></div>' : ''}
-                        ${f.status === 'CLOSED' ? `<div style="font-size:11px;color:#065f46;margin-top:3px"><b>${esc(f.fbby)}:</b> ${esc(f.fb)}</div>` : ''}
-                      </td>
-                      <td style="white-space:nowrap">
-                        ${f.photo ? `<a href="${esc(f.photo)}" target="_blank">Temuan</a>` : '-'}
-                        ${f.fbphoto ? `<br><a href="${esc(f.fbphoto)}" target="_blank">Perbaikan</a>` : ''}
-                      </td>
-                    </tr>`;
-                }).join('')}
-              </tbody>
-            </table>
-          </div>
-        `}
+        <div class="drill-body" style="overflow-y:auto;background:var(--bg)">
+          ${!items.length
+            ? '<div class="card">Tidak ada data temuan pada pilihan ini.</div>'
+            : items.map(f => renderFindingCardHtml(f, {
+                today,
+                repInfo,
+                canRespond,
+                canInteractOpen,
+                allowCheckbox: false
+              })).join('')
+          }
         </div>
       </div>`;
     document.body.append(ov);
     $('#closeDrillTop').onclick = closeDrill;
     ov.onclick = e => { if (e.target === ov) closeDrill(); };
+
+    ov.querySelectorAll('[data-open-id]').forEach(el => {
+      const id = el.dataset.openId;
+      if (!id) return;
+      el.onclick = e => {
+        if (e.target.closest('a, input, button')) return;
+        openFeedbackModal([id], () => {
+          closeDrill();
+          renderDash();
+        });
+      };
+    });
   };
 
   const allUnits = Array.from(new Set([
@@ -1106,11 +1255,11 @@ function dashView() {
       <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px">
         <div>
           <h3 style="margin:0">Executive Dashboard e-Surveillance TB</h3>
-          <small style="color:var(--muted)">Klik KPI, Bar/Chart, Top 3, atau sel tabel Unit untuk melihat detail temuan</small>
+          <small style="color:var(--muted)">Klik KPI, Bar Open/Closed, Top 3, atau sel tabel Unit untuk melihat detail temuan</small>
         </div>
         <div class="row" style="margin:0">
-          <button type="button" class="ex" id="dashXlsx">${ICO.dl}<span>Export Excel</span></button>
-          <button type="button" class="p" id="dashPdf" style="width:auto">${ICO.dl}<span>Export PDF</span></button>
+          <button type="button" class="btn-sq xlsx" id="dashXlsx" title="Export Excel">${ICO.excel}</button>
+          <button type="button" class="btn-sq pdf" id="dashPdf" title="Export PDF">${ICO.pdf}</button>
         </div>
       </div>
 
@@ -1123,15 +1272,10 @@ function dashView() {
           <option value="monthly">MONTHLY (TREN BULANAN ${curYear})</option>
         </select>
 
-        <select id="dUnitFilter" aria-label="Filter Unit UIC" style="width:200px">
+        <select id="dUnitFilter" aria-label="Filter Unit UIC">
           <option value="ALL" selected>UNIT (UIC): SEMUA UNIT</option>
           ${allUnits.map(u => `<option value="${esc(u)}">UNIT: ${esc(u)}</option>`).join('')}
         </select>
-
-        <div class="search-bar" style="margin-bottom:0;flex:1">
-          <input id="dQuery" placeholder="CARI TANGGAL, A/C REG, AREA, UIC, KATEGORI, REPETITIVE, ATAU NAMA...">
-          <button type="button" class="s" id="dReset">Reset</button>
-        </div>
       </div>
     </div>
 
@@ -1144,32 +1288,32 @@ function dashView() {
 
     <div class="chart-grid">
       <div class="card">
-        <h4><span>Temuan per Kategori</span><small style="color:var(--muted)">Klik bar untuk filter detail &amp; lihat data</small></h4>
-        <div style="height:230px"><canvas id="chKat"></canvas></div>
+        <h4><span>Temuan per Kategori (Open vs Closed)</span><small style="color:var(--muted)">Klik bar untuk detail</small></h4>
+        <div style="height:260px"><canvas id="chKat"></canvas></div>
       </div>
       <div class="card">
         <h4>
-          <span id="lblSubChartTitle">Detail Sub-Kategori / Checklist</span>
-          <select id="dKatDetail" style="width:auto;min-width:160px;margin:0;padding:4px 26px 4px 8px;font-size:11px;height:28px">
+          <span id="lblSubChartTitle">Detail Checklist (Open vs Closed)</span>
+          <select id="dKatDetail" style="width:auto;min-width:150px;margin:0;padding:4px 26px 4px 8px;font-size:11px;height:28px">
             <option value="ALL">SEMUA KATEGORI</option>
             ${allKats.map(k => `<option value="${esc(k)}">${esc(k)}</option>`).join('')}
           </select>
         </h4>
-        <div style="height:230px"><canvas id="chSub"></canvas></div>
+        <div id="subChartWrap" style="height:260px"><canvas id="chSub"></canvas></div>
       </div>
     </div>
 
     <div class="chart-grid">
-      <div class="card"><h4>Status Temuan</h4><div style="height:210px"><canvas id="chStatus"></canvas></div></div>
-      <div class="card"><h4>Temuan per Area</h4><div style="height:210px"><canvas id="chArea"></canvas></div></div>
-      <div class="card"><h4>Item Finding (System / Cabin / Structure / Non A/C)</h4><div style="height:210px"><canvas id="chItem"></canvas></div></div>
-      <div class="card"><h4>Distribusi per UIC (Unit)</h4><div style="height:210px"><canvas id="chUic"></canvas></div></div>
+      <div class="card"><h4>Status Temuan</h4><div style="height:230px"><canvas id="chStatus"></canvas></div></div>
+      <div class="card"><h4>Temuan per Area (Open vs Closed)</h4><div style="height:230px"><canvas id="chArea"></canvas></div></div>
+      <div class="card"><h4>Item Finding (Open vs Closed)</h4><div style="height:230px"><canvas id="chItem"></canvas></div></div>
+      <div class="card"><h4>Distribusi per UIC / Unit (Open vs Closed)</h4><div style="height:240px"><canvas id="chUic"></canvas></div></div>
     </div>
 
     <div class="card">
       <h4>
         <span>Matriks Performa &amp; Repetitive per Unit (UIC)</span>
-        <small style="color:var(--muted)">Repetitive = berulang dalam &le; 9 hari (1 minggu + 2 hari) &bull; Klik angka untuk detail</small>
+        <small style="color:var(--muted)">Repetitive = &gt;3x dalam 9 hari aktif (auto-reset setelah 9 hari) &bull; Klik angka untuk detail</small>
       </h4>
       <div id="unitMatrixWrap"></div>
     </div>
@@ -1192,28 +1336,15 @@ function dashView() {
     </div>`;
 
   const renderDash = () => {
-    const fQ = $('#dQuery').value.trim().toUpperCase();
-    const globalRepSet = computeRepetitiveSet(state.findings);
-    lastRepSet = globalRepSet;
+    const repInfo = computeRepetitiveAnalysis(state.findings);
 
     const rows = state.findings.filter(f => {
       const sIso = parseIsoDate(f.sdate);
-      const dIso = parseIsoDate(f.ddate);
       if (selectedUnit !== 'ALL' && String(f.uic || '').toUpperCase() !== selectedUnit) return false;
       if (periodMode === 'week' && !(sIso >= wkStart && sIso <= wkEnd)) return false;
       if (periodMode === 'month' && !sIso.startsWith(curMonth)) return false;
       if ((periodMode === 'weekly' || periodMode === 'monthly') && !sIso.startsWith(curYear)) return false;
-
-      if (!fQ) return true;
-      const isOverdue = f.status === 'OPEN' && dIso && dIso < today;
-      const isRep = globalRepSet.has(f.id);
-      const searchable = [
-        f.id, sIso, fmtDateEn(sIso), dIso, fmtDateEn(dIso), f.ac, f.area, f.darea, f.item,
-        f.kat, f.sub, f.uic, f.div, f.status, f.desc, f.cby, f.fbby,
-        isOverdue ? 'OVERDUE' : '',
-        isRep ? 'REPETITIVE' : ''
-      ].join(' ').toUpperCase();
-      return fQ.split(/\s+/).every(term => searchable.includes(term));
+      return true;
     });
     lastFilteredRows = rows;
 
@@ -1224,7 +1355,7 @@ function dashView() {
       const dIso = parseIsoDate(x.ddate);
       return x.status === 'OPEN' && dIso && dIso < today;
     });
-    const repList = rows.filter(x => globalRepSet.has(x.id));
+    const repList = rows.filter(x => Boolean(repInfo.byId[x.id]));
     const rate = total ? Math.round((closedList.length / total) * 100) : 0;
 
     $('#dashKpis').innerHTML = `
@@ -1232,7 +1363,7 @@ function dashView() {
       <div class="kpi-card kpi-click" data-kpi="open" style="border-top-color:var(--red)"><small>Status Open</small><div class="kpi-val" style="color:var(--red)">${openList.length}</div><div class="kpi-sub">Klik untuk detail</div></div>
       <div class="kpi-card kpi-click" data-kpi="closed" style="border-top-color:var(--green)"><small>Status Closed</small><div class="kpi-val" style="color:var(--green)">${closedList.length}</div><div class="kpi-sub">Klik untuk detail</div></div>
       <div class="kpi-card kpi-click" data-kpi="overdue" style="border-top-color:#b91c1c"><small>Overdue (Lewat Due)</small><div class="kpi-val" style="color:#b91c1c">${overdueList.length}</div><div class="kpi-sub">Melewati batas H+1</div></div>
-      <div class="kpi-card kpi-click" data-kpi="rep" style="border-top-color:#7c3aed"><small>Repetitive (&le; 9 Hari)</small><div class="kpi-val" style="color:#7c3aed">${repList.length}</div><div class="kpi-sub">Berulang 1 mgg + 2 hr</div></div>
+      <div class="kpi-card kpi-click" data-kpi="rep" style="border-top-color:#7c3aed"><small>Repetitive (&gt;3x / 9 Hr)</small><div class="kpi-val" style="color:#7c3aed">${repList.length}</div><div class="kpi-sub">Aktif 9 hari berjalan</div></div>
       <div class="kpi-card kpi-click" data-kpi="closed" style="border-top-color:var(--blue)"><small>Closure Rate</small><div class="kpi-val" style="color:var(--blue)">${rate}%</div><div class="kpi-sub">${closedList.length} dari ${total} selesai</div></div>
     `;
 
@@ -1242,7 +1373,7 @@ function dashView() {
         if (k === 'open') openDrillModal('Detail Findings - STATUS OPEN', openList);
         else if (k === 'closed') openDrillModal('Detail Findings - STATUS CLOSED', closedList);
         else if (k === 'overdue') openDrillModal('Detail Findings - OVERDUE', overdueList);
-        else if (k === 'rep') openDrillModal('Detail Findings - REPETITIVE (Berulang <= 9 Hari)', repList);
+        else if (k === 'rep') openDrillModal('Detail Findings - REPETITIVE (>3x dalam 9 Hari Aktif)', repList);
         else openDrillModal('Detail Semua Findings Terfilter', rows);
       };
     });
@@ -1362,47 +1493,7 @@ function dashView() {
     const avgOut = closedList.length ? (closedList.length / activeBuckets).toFixed(1) : '0';
     $('#lblDailySummary').textContent = `Rata-rata: ${avgIn} temuan/${unitName} | ${avgOut} selesai/${unitName}`;
 
-    const noScaleBarOpts = (horizontal = false, showLegend = false, onBarClick = null) => ({
-      indexAxis: horizontal ? 'y' : 'x',
-      responsive: true,
-      maintainAspectRatio: false,
-      onHover: (evt, els) => {
-        if (evt.native && evt.native.target) {
-          evt.native.target.style.cursor = els.length ? 'pointer' : 'default';
-        }
-      },
-      onClick: (evt, els) => {
-        if (!els.length || typeof onBarClick !== 'function') return;
-        onBarClick(els[0].index, els[0].datasetIndex);
-      },
-      layout: { padding: horizontal ? { right: 30 } : { top: 22 } },
-      scales: {
-        x: {
-          display: !horizontal,
-          grid: { display: false },
-          border: { display: false },
-          ticks: { font: { size: 10.5, weight: '600' }, color: '#334155' }
-        },
-        y: {
-          display: horizontal,
-          grid: { display: false },
-          border: { display: false },
-          ticks: { font: { size: 10.5, weight: '600' }, color: '#334155' }
-        }
-      },
-      plugins: {
-        legend: { display: showLegend, position: 'top' },
-        datalabels: {
-          display: ctx => Number(ctx.dataset.data[ctx.dataIndex]) > 0,
-          anchor: 'end',
-          align: horizontal ? 'right' : 'top',
-          offset: 2,
-          color: '#0F172A',
-          font: { weight: '800', size: 11 }
-        }
-      }
-    });
-
+    // Trend Bar Options
     drawChart('daily', '#chDaily', {
       type: 'bar',
       data: {
@@ -1412,67 +1503,172 @@ function dashView() {
           { label: 'Temuan Closed', data: orderedKeys.map(k => bucketMap[k].outCnt), backgroundColor: '#16a34a', borderRadius: 4 }
         ]
       },
-      options: noScaleBarOpts(false, true, (idx, dsIdx) => {
-        const key = orderedKeys[idx];
-        const b = bucketMap[key];
-        if (!b) return;
-        const list = dsIdx === 0 ? b.inRows : b.outRows;
-        const labelType = dsIdx === 0 ? 'Temuan Masuk' : 'Temuan Closed';
-        openDrillModal(`${labelType} - ${chartLabels[idx]}`, list);
-      })
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        onHover: (evt, els) => {
+          if (evt.native && evt.native.target) evt.native.target.style.cursor = els.length ? 'pointer' : 'default';
+        },
+        onClick: (evt, els) => {
+          if (!els.length) return;
+          const idx = els[0].index;
+          const dsIdx = els[0].datasetIndex;
+          const b = bucketMap[orderedKeys[idx]];
+          if (!b) return;
+          openDrillModal(`${dsIdx === 0 ? 'Temuan Masuk' : 'Temuan Closed'} - ${chartLabels[idx]}`, dsIdx === 0 ? b.inRows : b.outRows);
+        },
+        layout: { padding: { top: 22 } },
+        scales: {
+          x: { grid: { display: false }, border: { display: false }, ticks: { font: { size: 10.5, weight: '600' }, color: '#334155' } },
+          y: { display: false }
+        },
+        plugins: {
+          legend: { display: true, position: 'top' },
+          datalabels: {
+            display: ctx => Number(ctx.dataset.data[ctx.dataIndex]) > 0,
+            anchor: 'end',
+            align: 'top',
+            offset: 2,
+            color: '#0F172A',
+            font: { weight: '800', size: 11 }
+          }
+        }
+      }
     });
 
-    // Chart Kategori & Detail Sub-Kategori
-    const groupCount = (list, key) => {
+    // Helper Stacked Bar Chart: Open vs Closed + Total Label
+    const groupOpenClosed = (list, key) => {
       const m = {};
-      list.forEach(x => { const k = String(x[key] || 'LAINNYA').trim().toUpperCase(); m[k] = (m[k] || 0) + 1; });
-      return Object.fromEntries(Object.entries(m).sort((a, b) => b[1] - a[1]));
+      list.forEach(x => {
+        const k = String(x[key] || 'LAINNYA').trim().toUpperCase();
+        if (!m[k]) m[k] = { open: 0, closed: 0, total: 0, rows: [], openRows: [], closedRows: [] };
+        m[k].total++;
+        m[k].rows.push(x);
+        if (x.status === 'CLOSED') { m[k].closed++; m[k].closedRows.push(x); }
+        else { m[k].open++; m[k].openRows.push(x); }
+      });
+      return Object.fromEntries(Object.entries(m).sort((a, b) => b[1].total - a[1].total));
     };
 
-    const katM = groupCount(rows, 'kat');
-    const katKeys = Object.keys(katM);
+    const buildStackedOpts = (horizontal, rawKeys, groupedObj, titlePrefix, extraClick = null) => ({
+      indexAxis: horizontal ? 'y' : 'x',
+      responsive: true,
+      maintainAspectRatio: false,
+      onHover: (evt, els) => {
+        if (evt.native && evt.native.target) evt.native.target.style.cursor = els.length ? 'pointer' : 'default';
+      },
+      onClick: (evt, els) => {
+        if (!els.length) return;
+        const idx = els[0].index;
+        const dsIdx = els[0].datasetIndex;
+        const rawKey = rawKeys[idx];
+        const grp = groupedObj[rawKey];
+        if (!grp) return;
+        if (typeof extraClick === 'function') extraClick(rawKey);
+        if (dsIdx === 0) openDrillModal(`${titlePrefix}: ${rawKey} (OPEN)`, grp.openRows);
+        else if (dsIdx === 1) openDrillModal(`${titlePrefix}: ${rawKey} (CLOSED)`, grp.closedRows);
+        else openDrillModal(`${titlePrefix}: ${rawKey} (SEMUA)`, grp.rows);
+      },
+      layout: { padding: horizontal ? { right: 44 } : { top: 26 } },
+      scales: {
+        x: {
+          stacked: true,
+          display: !horizontal,
+          grid: { display: false },
+          border: { display: false },
+          ticks: { font: { size: 10.5, weight: '600' }, color: '#334155' }
+        },
+        y: {
+          stacked: true,
+          display: horizontal,
+          grid: { display: false },
+          border: { display: false },
+          ticks: { autoSkip: false, font: { size: 10.5, weight: '600' }, color: '#334155' }
+        }
+      },
+      plugins: {
+        legend: {
+          display: true,
+          position: 'top',
+          labels: { filter: item => item.text !== 'Total' }
+        },
+        tooltip: {
+          callbacks: {
+            title: items => rawKeys[items[0].dataIndex] || '',
+            footer: items => {
+              const idx = items[0].dataIndex;
+              const grp = groupedObj[rawKeys[idx]];
+              return grp ? `Total: ${grp.total}` : '';
+            }
+          }
+        },
+        datalabels: {
+          display: ctx => {
+            if (ctx.datasetIndex === 2) return (groupedObj[rawKeys[ctx.dataIndex]]?.total || 0) > 0;
+            return Number(ctx.dataset.data[ctx.dataIndex]) > 0;
+          },
+          anchor: ctx => ctx.datasetIndex === 2 ? 'end' : 'center',
+          align: ctx => ctx.datasetIndex === 2 ? (horizontal ? 'right' : 'top') : 'center',
+          offset: ctx => ctx.datasetIndex === 2 ? 4 : 0,
+          color: ctx => ctx.datasetIndex === 2 ? '#0F172A' : '#FFFFFF',
+          font: ctx => ({ weight: '800', size: ctx.datasetIndex === 2 ? 11.5 : 10.5 }),
+          formatter: (val, ctx) => {
+            if (ctx.datasetIndex === 2) {
+              const tot = groupedObj[rawKeys[ctx.dataIndex]]?.total || 0;
+              return `Tot: ${tot}`;
+            }
+            return val;
+          }
+        }
+      }
+    });
+
+    const makeStackedDatasets = (rawKeys, groupedObj) => [
+      { label: 'Open', data: rawKeys.map(k => groupedObj[k].open), backgroundColor: '#ef4444', borderRadius: 3 },
+      { label: 'Closed', data: rawKeys.map(k => groupedObj[k].closed), backgroundColor: '#16a34a', borderRadius: 3 },
+      { label: 'Total', data: rawKeys.map(() => 0), backgroundColor: 'transparent', borderWidth: 0 }
+    ];
+
+    // 1. Kategori
+    const katGrp = groupOpenClosed(rows, 'kat');
+    const katKeys = Object.keys(katGrp);
     drawChart('kat', '#chKat', {
       type: 'bar',
       data: {
-        labels: katKeys,
-        datasets: [{ label: 'Findings', data: Object.values(katM), backgroundColor: '#6366f1', borderRadius: 4 }]
+        labels: katKeys.map(k => wrapAxisLabel(k, 24)),
+        datasets: makeStackedDatasets(katKeys, katGrp)
       },
-      options: noScaleBarOpts(true, false, idx => {
-        const chosenKat = katKeys[idx];
-        if (!chosenKat) return;
+      options: buildStackedOpts(true, katKeys, katGrp, 'Kategori', chosenKat => {
         selectedKatDetail = chosenKat;
         if ($('#dKatDetail')) $('#dKatDetail').value = chosenKat;
-        renderDash();
-        openDrillModal(`Detail Kategori: ${chosenKat}`, rows.filter(x => String(x.kat || '').toUpperCase() === chosenKat));
       })
     });
 
+    // 2. Detail Checklist (Multi-line wrap + dynamic height agar tidak terpotong)
     const subSource = selectedKatDetail === 'ALL'
       ? rows
       : rows.filter(x => String(x.kat || '').toUpperCase() === selectedKatDetail);
-    const subM = groupCount(subSource, 'sub');
-    const subKeys = Object.keys(subM);
+    const subGrp = groupOpenClosed(subSource, 'sub');
+    const subKeys = Object.keys(subGrp);
     $('#lblSubChartTitle').textContent = selectedKatDetail === 'ALL'
       ? 'Detail Checklist (Semua Kategori)'
       : `Detail Checklist: ${selectedKatDetail}`;
 
+    const subWrap = $('#subChartWrap');
+    if (subWrap) {
+      subWrap.style.height = Math.max(260, subKeys.length * 46) + 'px';
+    }
+
     drawChart('sub', '#chSub', {
       type: 'bar',
       data: {
-        labels: subKeys.map(s => s.length > 36 ? s.slice(0, 34) + '...' : s),
-        datasets: [{ label: 'Findings', data: Object.values(subM), backgroundColor: '#0ea5e9', borderRadius: 4 }]
+        labels: subKeys.map(s => wrapAxisLabel(s, 30)),
+        datasets: makeStackedDatasets(subKeys, subGrp)
       },
-      options: noScaleBarOpts(true, false, idx => {
-        const chosenSub = subKeys[idx];
-        if (!chosenSub) return;
-        openDrillModal(
-          `Detail Checklist: ${chosenSub}`,
-          subSource.filter(x => String(x.sub || '').toUpperCase() === chosenSub)
-        );
-      })
+      options: buildStackedOpts(true, subKeys, subGrp, 'Checklist')
     });
 
-    // Chart Status, Area, Item, UIC
+    // 3. Status Doughnut
     const onTimeOpenList = rows.filter(x => {
       const dIso = parseIsoDate(x.ddate);
       return x.status === 'OPEN' && (!dIso || dIso >= today);
@@ -1509,45 +1705,39 @@ function dashView() {
       }
     });
 
-    const areaM = groupCount(rows, 'area');
-    const areaKeys = Object.keys(areaM);
+    // 4. Area (Open vs Closed)
+    const areaGrp = groupOpenClosed(rows, 'area');
+    const areaKeys = Object.keys(areaGrp);
     drawChart('area', '#chArea', {
       type: 'bar',
-      data: { labels: areaKeys, datasets: [{ label: 'Findings', data: Object.values(areaM), backgroundColor: '#0d9488', borderRadius: 4 }] },
-      options: noScaleBarOpts(false, false, idx => {
-        const k = areaKeys[idx];
-        openDrillModal(`Area: ${k}`, rows.filter(x => String(x.area || 'LAINNYA').toUpperCase() === k));
-      })
+      data: { labels: areaKeys, datasets: makeStackedDatasets(areaKeys, areaGrp) },
+      options: buildStackedOpts(false, areaKeys, areaGrp, 'Area')
     });
 
-    const itemM = groupCount(rows, 'item');
-    const itemKeys = Object.keys(itemM);
+    // 5. Item Finding (Open vs Closed)
+    const itemGrp = groupOpenClosed(rows, 'item');
+    const itemKeys = Object.keys(itemGrp);
     drawChart('item', '#chItem', {
       type: 'bar',
-      data: { labels: itemKeys, datasets: [{ label: 'Findings', data: Object.values(itemM), backgroundColor: '#f59e0b', borderRadius: 4 }] },
-      options: noScaleBarOpts(false, false, idx => {
-        const k = itemKeys[idx];
-        openDrillModal(`Item Finding: ${k}`, rows.filter(x => String(x.item || 'LAINNYA').toUpperCase() === k));
-      })
+      data: { labels: itemKeys, datasets: makeStackedDatasets(itemKeys, itemGrp) },
+      options: buildStackedOpts(false, itemKeys, itemGrp, 'Item Finding')
     });
 
-    const uicM = groupCount(rows, 'uic');
-    const uicKeys = Object.keys(uicM);
+    // 6. Distribusi per UIC (Open vs Closed)
+    const uicGrp = groupOpenClosed(rows, 'uic');
+    const uicKeys = Object.keys(uicGrp);
     drawChart('uic', '#chUic', {
       type: 'bar',
-      data: { labels: uicKeys, datasets: [{ label: 'Findings', data: Object.values(uicM), backgroundColor: '#002240', borderRadius: 4 }] },
-      options: noScaleBarOpts(true, false, idx => {
-        const k = uicKeys[idx];
-        openDrillModal(`Unit (UIC): ${k}`, rows.filter(x => String(x.uic || 'LAINNYA').toUpperCase() === k));
-      })
+      data: { labels: uicKeys, datasets: makeStackedDatasets(uicKeys, uicGrp) },
+      options: buildStackedOpts(true, uicKeys, uicGrp, 'Unit (UIC)')
     });
 
-    // Matriks Breakdown per Unit (Total, Open, Closed, Overdue, Repetitive, Top Kategori)
+    // Matriks Breakdown per Unit (Total, Open, Closed, Overdue, Repetitive Unit & Global)
     const unitStats = {};
     rows.forEach(x => {
       const u = String(x.uic || 'LAINNYA').trim().toUpperCase();
       if (!unitStats[u]) {
-        unitStats[u] = { unit: u, all: [], open: [], closed: [], overdue: [], rep: [], kats: {} };
+        unitStats[u] = { unit: u, all: [], open: [], closed: [], overdue: [], repUnit: [], repAny: [], kats: {} };
       }
       const st = unitStats[u];
       st.all.push(x);
@@ -1556,7 +1746,8 @@ function dashView() {
 
       const dIso = parseIsoDate(x.ddate);
       if (x.status === 'OPEN' && dIso && dIso < today) st.overdue.push(x);
-      if (globalRepSet.has(x.id)) st.rep.push(x);
+      if (repInfo.unitRepIds.has(x.id)) st.repUnit.push(x);
+      if (repInfo.byId[x.id]) st.repAny.push(x);
 
       const k = String(x.kat || 'LAINNYA').trim().toUpperCase();
       st.kats[k] = (st.kats[k] || 0) + 1;
@@ -1568,7 +1759,7 @@ function dashView() {
     } else {
       $('#unitMatrixWrap').innerHTML = `
         <div class="tbl-wrap">
-          <table class="data-tbl" style="min-width:640px">
+          <table class="data-tbl" style="min-width:740px">
             <thead>
               <tr>
                 <th>Unit (UIC)</th>
@@ -1576,7 +1767,8 @@ function dashView() {
                 <th style="text-align:center">Open</th>
                 <th style="text-align:center">Closed</th>
                 <th style="text-align:center">Overdue</th>
-                <th style="text-align:center">Repetitive (&le;9 Hr)</th>
+                <th style="text-align:center">Repetitive Unit (&gt;3x/9Hr)</th>
+                <th style="text-align:center">Repetitive Global (&gt;3x/9Hr)</th>
                 <th>Kategori Dominan</th>
               </tr>
             </thead>
@@ -1591,7 +1783,8 @@ function dashView() {
                     <td style="text-align:center"><button type="button" class="d unit-drill" data-u="${esc(st.unit)}" data-m="open" style="padding:3px 10px">${st.open.length}</button></td>
                     <td style="text-align:center"><button type="button" class="ex unit-drill" data-u="${esc(st.unit)}" data-m="closed" style="padding:3px 10px">${st.closed.length} (${rateU}%)</button></td>
                     <td style="text-align:center"><button type="button" class="s unit-drill" data-u="${esc(st.unit)}" data-m="overdue" style="padding:3px 10px;color:#b91c1c;font-weight:700">${st.overdue.length}</button></td>
-                    <td style="text-align:center"><button type="button" class="s unit-drill" data-u="${esc(st.unit)}" data-m="rep" style="padding:3px 10px;color:#7c3aed;font-weight:700">${st.rep.length}</button></td>
+                    <td style="text-align:center"><button type="button" class="s unit-drill" data-u="${esc(st.unit)}" data-m="repUnit" style="padding:3px 10px;color:#7c3aed;font-weight:700">${st.repUnit.length}</button></td>
+                    <td style="text-align:center"><button type="button" class="s unit-drill" data-u="${esc(st.unit)}" data-m="repAny" style="padding:3px 10px;color:#9d174d;font-weight:700">${st.repAny.length}</button></td>
                     <td style="font-size:12px">${topKat ? `<b>${esc(topKat[0])}</b> (${topKat[1]})` : '-'}</td>
                   </tr>`;
               }).join('')}
@@ -1604,13 +1797,20 @@ function dashView() {
           const st = unitStats[btn.dataset.u];
           if (!st) return;
           const m = btn.dataset.m;
-          const mapTitle = { all: 'Semua Temuan', open: 'Status Open', closed: 'Status Closed', overdue: 'Overdue', rep: 'Repetitive (<= 9 Hari)' };
+          const mapTitle = {
+            all: 'Semua Temuan',
+            open: 'Status Open',
+            closed: 'Status Closed',
+            overdue: 'Overdue',
+            repUnit: 'Repetitive per Unit (>3x dalam 9 Hari)',
+            repAny: 'Repetitive Global Lintas Unit (>3x dalam 9 Hari)'
+          };
           openDrillModal(`Unit ${st.unit} - ${mapTitle[m]}`, st[m] || []);
         };
       });
     }
 
-    // Top 3 Surveillance Inspector & Action Responder (Sisanya via Tombol)
+    // Top 3 Surveillance Inspector & Action Responder
     const buildRank = (items, extractor, denom, emptyMsg, showAll, roleKey) => {
       const counts = {};
       const byPerson = {};
@@ -1672,33 +1872,11 @@ function dashView() {
   $('#dKatDetail').onchange = e => { selectedKatDetail = e.target.value; renderDash(); };
   $('#btnToggleInsp').onclick = () => { showAllInspector = !showAllInspector; renderDash(); };
   $('#btnToggleResp').onclick = () => { showAllResponder = !showAllResponder; renderDash(); };
-  $('#dQuery').oninput = renderDash;
-  $('#dReset').onclick = () => {
-    $('#dQuery').value = '';
-    periodMode = 'all';
-    selectedUnit = 'ALL';
-    selectedKatDetail = 'ALL';
-    $('#dPeriod').value = 'all';
-    $('#dUnitFilter').value = 'ALL';
-    $('#dKatDetail').value = 'ALL';
-    renderDash();
-  };
 
-  const exportDash = fmt => run(async () => {
-    const ids = lastFilteredRows.map(x => x.id);
-    const res = await api('export', { fmt, ids });
-    const bin = atob(res.base64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([bytes], { type: res.mimeType }));
-    a.download = res.fileName;
-    a.click();
-    toast('File ' + res.fileName + ' berhasil diunduh');
-  });
-  $('#dashXlsx').onclick = () => exportDash('xlsx');
-  $('#dashPdf').onclick = () => exportDash('pdf');
+  $('#dashXlsx').onclick = () => promptExportModal('xlsx', lastFilteredRows.map(x => x.id), state.findings.length);
+  $('#dashPdf').onclick = () => promptExportModal('pdf', lastFilteredRows.map(x => x.id), state.findings.length);
 }
+
 
 // ----------------------------------------------------------------------------
 // ADMIN PANEL: MANAJEMEN & APPROVAL AKUN BARU (POP-UP MODAL)
