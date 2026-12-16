@@ -831,6 +831,12 @@ function listView() {
 function dashView() {
   const today = todayWibStr();
   const charts = {};
+  const drawChart = (key, sel, cfg) => {
+    if (!window.Chart) return;
+    if (charts[key]) charts[key].destroy();
+    const cv = $(sel);
+    if (cv) charts[key] = new Chart(cv, cfg);
+  };
   let periodMode = 'all'; // 'all' | 'week' | 'month' | 'weekly' | 'monthly'
 
   const parseIsoDate = str => {
@@ -1221,67 +1227,6 @@ function dashView() {
 }
 
 // ----------------------------------------------------------------------------
-// ADMIN PANEL: MANAJEMEN & APPROVAL AKUN BARU (DESKTOP TABLE / MOBILE CARDS)
-// ----------------------------------------------------------------------------
-function adminView() {
-  run(async () => {
-    const users = await api('users');
-    const pendingCount = users.filter(u => u.st === 'pending').length;
-
-    app.innerHTML = `
-      <div class="card">
-        <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:0">
-          <div>
-            <h3 style="margin:0">Manajemen &amp; Persetujuan Akun (${users.length})</h3>
-            <small style="color:var(--muted)">Kelola akses pengguna, persetujuan pendaftaran, dan akun baru</small>
-          </div>
-          <div class="row" style="margin:0;align-items:center">
-            ${pendingCount ? `<span class="pill pill-pending">${pendingCount} MENUNGGU ACC</span>` : ''}
-            <button type="button" class="p" id="btnToggleAddUser" style="width:auto">
-              ${ICO.plus}<span>Tambah Akun Baru</span>
-            </button>
-          </div>
-        </div>
-
-        <div id="addUserBox" hidden style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border)">
-          <p style="font-size:12px;color:var(--muted);margin-top:0">
-            Admin mendefinisikan NIP, Nama, Unit/Division (wajib 3 huruf), Role, dan Password sementara.
-          </p>
-          <div class="filter-bar fb-dash">
-            <label class="f-field"><span>NIP (Tanpa Spasi)</span>
-              <input id="admNip" placeholder="CONTOH: 583453">
-            </label>
-            <label class="f-field"><span>Nama Lengkap</span>
-              <input id="admName" placeholder="NAMA LENGKAP">
-            </label>
-            <label class="f-field"><span>Unit / Div (3 Huruf)</span>
-              <input id="admDiv" maxlength="3" placeholder="TBR / TBP">
-            </label>
-            <label class="f-field"><span>Password Sementara</span>
-              <input id="admTempPw" placeholder="Password Awal">
-            </label>
-            <label class="f-field"><span>Role Akses</span>
-              <select id="admRole">
-                <option value="inspector">INSPECTOR (INPUT)</option>
-                <option value="responder">RESPONDER (FEEDBACK)</option>
-                <option value="admin">ADMINISTRATOR</option>
-              </select>
-            </label>
-            <div class="f-actions">
-              <button type="button" class="p" id="btnAddUser">Simpan Akun</button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="search-bar">
-          <input id="uSearch" placeholder="CARI NAMA, NIP, UNIT, ROLE, ATAU STATUS (AKTIF / PENDING)...">
-          <button type="button" class="s" id="uReset">Reset</button>
-        </div>
-
-        <div id="adminUserList"></div>
-      </div>`;// ----------------------------------------------------------------------------
 // ADMIN PANEL: MANAJEMEN & APPROVAL AKUN BARU (POP-UP MODAL)
 // ----------------------------------------------------------------------------
 function adminView() {
