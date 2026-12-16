@@ -25,6 +25,10 @@ const ICO = {
   dl: `<svg class="ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`
 };
 
+if (window.Chart && window.ChartDataLabels) {
+  Chart.register(ChartDataLabels);
+}
+
 const $ = s => document.querySelector(s);
 const app = $('#app');
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -534,7 +538,7 @@ function inputView() {
 }
 
 // ----------------------------------------------------------------------------
-// LIST FINDINGS, MULTI-FILTER, CARD/TABLE VIEW & BATCH FEEDBACK
+// LIST FINDINGS, MULTI-FILTER, CARD/TABLE VIEW & FEEDBACK (SATUAN & MASSAL)
 // ----------------------------------------------------------------------------
 function listView() {
   const selectedIds = new Set();
@@ -543,42 +547,110 @@ function listView() {
   const uniqueUics = Array.from(new Set(state.findings.map(f => f.uic).filter(Boolean))).sort();
   let viewMode = isDesktop() ? 'table' : 'card';
 
+  const openFeedbackModal = ids => {
+    if (!ids.length) return;
+    let fbPhoto = '';
+    const lockedDiv = (me.div || '-').toUpperCase();
+    const isSingle = ids.length === 1;
+    const singleItem = isSingle ? state.findings.find(x => x.id === ids[0]) : null;
+
+    const ov = document.createElement('div');
+    ov.id = 'md';
+    ov.innerHTML = `
+      <div class="sheet">
+        <h3>${isSingle ? `Jawab Feedback (${esc(ids[0])})` : `Input Feedback Massal (${ids.length} Finding)`}</h3>
+        ${isSingle && singleItem ? `
+          <div style="background:#F8FAFC;border:1px solid var(--border);border-radius:9px;padding:10px;margin-bottom:12px;font-size:12px">
+            <div><b>${esc(singleItem.ac || '-')}</b> &bull; ${esc(singleItem.area)} (${esc(singleItem.darea || '-')})</div>
+            <div style="font-weight:700;margin-top:3px">${esc(singleItem.kat)} &rarr; ${esc(singleItem.sub)}</div>
+            <div style="color:#334155;margin-top:2px">${esc(singleItem.desc || '-')}</div>
+          </div>
+        ` : `<p style="font-size:12px;color:var(--muted)">ID Terpilih: <b>${esc(ids.join(', '))}</b></p>`}
+
+        <label>Division Penjawab (Terkunci Sesuai Profil Akun)
+          <input type="text" value="${esc(lockedDiv)}" readonly>
+        </label>
+
+        <label>Corrective Action / Feedback <span style="color:var(--red)">*</span>
+          <textarea id="fbText" rows="3" placeholder="TULISKAN TINDAKAN PERBAIKAN..."></textarea>
+        </label>
+
+        <label>Foto Bukti Perbaikan (Opsional)
+          <input type="file" id="fbFile" accept="image/*" capture="environment">
+        </label>
+
+        <div class="row" style="margin-top:14px">
+          <button type="button" class="s" id="closeFb" style="flex:1">Batal</button>
+          <button type="button" class="p" id="submitFb" style="flex:1">Simpan &amp; Close (${ids.length})</button>
+        </div>
+      </div>`;
+    document.body.append(ov);
+
+    $('#fbFile').onchange = async e => {
+      if (e.target.files[0]) fbPhoto = await compressImage(e.target.files[0]);
+    };
+    $('#closeFb').onclick = () => ov.remove();
+    $('#submitFb').onclick = () => run(async () => {
+      await api('submit_feedback', {
+        ids,
+        div: lockedDiv,
+        fb: $('#fbText').value.trim().toUpperCase(),
+        fbphoto: fbPhoto
+      });
+      await loadAll();
+      ov.remove();
+      toast(`${ids.length} finding berhasil di-CLOSE`);
+      listView();
+    });
+  };
+
   app.innerHTML = `
     <div class="card">
-      <div class="row">
-        <input id="qSearch" placeholder="CARI ID / A/C REG / AREA / UIC / DESKRIPSI / INSPECTOR..." style="flex:2">
-        <select id="fStatus" style="flex:1">
-          <option value="">SEMUA STATUS</option>
-          <option value="OPEN">OPEN</option>
-          <option value="CLOSED">CLOSED</option>
-        </select>
+      <div class="filter-bar fb-list">
+        <label class="f-field"><span>Pencarian</span>
+          <input id="qSearch" placeholder="ID / A/C / AREA / UIC / DESKRIPSI...">
+        </label>
+        <label class="f-field"><span>Status</span>
+          <select id="fStatus">
+            <option value="">SEMUA STATUS</option>
+            <option value="OPEN">OPEN</option>
+            <option value="CLOSED">CLOSED</option>
+          </select>
+        </label>
+        <label class="f-field"><span>Area</span>
+          <select id="fArea">
+            <option value="">SEMUA AREA</option>
+            ${uniqueAreas.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('')}
+          </select>
+        </label>
+        <label class="f-field"><span>UIC</span>
+          <select id="fUic">
+            <option value="">SEMUA UIC</option>
+            ${uniqueUics.map(u => `<option value="${esc(u)}">${esc(u)}</option>`).join('')}
+          </select>
+        </label>
+        <label class="f-field"><span>Due Date</span>
+          <select id="fDue">
+            <option value="">SEMUA DUE DATE</option>
+            <option value="OVERDUE">OVERDUE (LEWAT DUE)</option>
+            <option value="TODAY">DUE HARI INI</option>
+          </select>
+        </label>
+        <div class="f-actions">
+          <button type="button" class="s" id="btnResetList">Reset</button>
+        </div>
       </div>
-      <div class="row">
-        <select id="fArea" style="flex:1">
-          <option value="">SEMUA AREA</option>
-          ${uniqueAreas.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('')}
-        </select>
-        <select id="fUic" style="flex:1">
-          <option value="">SEMUA UIC</option>
-          ${uniqueUics.map(u => `<option value="${esc(u)}">${esc(u)}</option>`).join('')}
-        </select>
-        <select id="fDue" style="flex:1">
-          <option value="">SEMUA DUE DATE</option>
-          <option value="OVERDUE">OVERDUE (LEWAT DUE)</option>
-          <option value="TODAY">DUE HARI INI</option>
-        </select>
-      </div>
+
       <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:0">
         <div class="row" style="margin:0;align-items:center">
           ${(me.r === 'admin' || me.r === 'responder') ? `
             <button type="button" class="p" id="btnBatchFb" disabled style="width:auto">
-              ${ICO.check}<span id="lblBatchFb">Jawab Feedback Terpilih (0)</span>
+              ${ICO.check}<span id="lblBatchFb">Jawab Massal (0)</span>
             </button>` : ''}
           <span id="lblCountList" style="font-size:12px;font-weight:700;color:var(--muted)"></span>
         </div>
         <div class="row" style="margin:0">
           <button type="button" class="s" id="btnToggleView">${viewMode === 'table' ? 'Tampilan Card' : 'Tampilan Tabel'}</button>
-          <button type="button" class="s" id="btnResetList">Reset</button>
           <button type="button" class="ex" id="expXlsx">${ICO.dl}<span>Excel</span></button>
           <button type="button" class="s" id="expPdf">${ICO.dl}<span>PDF</span></button>
         </div>
@@ -589,7 +661,7 @@ function listView() {
   const syncBatchBtn = () => {
     if ($('#btnBatchFb')) {
       $('#btnBatchFb').disabled = selectedIds.size === 0;
-      $('#lblBatchFb').textContent = `Jawab Feedback Terpilih (${selectedIds.size})`;
+      $('#lblBatchFb').textContent = `Jawab Massal (${selectedIds.size})`;
     }
   };
 
@@ -637,8 +709,9 @@ function listView() {
               ${filtered.map(f => {
                 const isOverdue = f.status === 'OPEN' && f.ddate && f.ddate < today;
                 const isDueToday = f.status === 'OPEN' && f.ddate === today;
+                const clickable = canRespond && f.status === 'OPEN';
                 return `
-                  <tr>
+                  <tr class="${clickable ? 'can-click' : ''}" data-open-id="${clickable ? esc(f.id) : ''}">
                     ${canRespond ? `<td>${f.status === 'OPEN' ? `<input type="checkbox" class="sel-f" data-id="${esc(f.id)}" ${selectedIds.has(f.id) ? 'checked' : ''} style="width:17px;height:17px;margin:0">` : ''}</td>` : ''}
                     <td>
                       <b>${esc(f.id)}</b><br>
@@ -660,6 +733,7 @@ function listView() {
                     </td>
                     <td>
                       <span class="badge ${f.status === 'CLOSED' ? 'ok' : ''}">${esc(f.status)}</span>
+                      ${clickable ? '<div style="font-size:10.5px;color:var(--blue);font-weight:700;margin-top:3px">Klik baris untuk jawab</div>' : ''}
                       ${isOverdue ? '<div style="margin-top:4px"><span class="pill pill-due">OVERDUE</span></div>' : ''}
                       ${isDueToday ? '<div style="margin-top:4px"><span class="pill pill-pending">DUE HARI INI</span></div>' : ''}
                       ${f.status === 'CLOSED' ? `<div style="font-size:11px;color:#065f46;margin-top:4px"><b>${esc(f.fbby)} (${esc(f.div || '-')}):</b> ${esc(f.fb)}</div>` : ''}
@@ -677,13 +751,14 @@ function listView() {
       $('#findingList').innerHTML = filtered.map(f => {
         const isOverdue = f.status === 'OPEN' && f.ddate && f.ddate < today;
         const isDueToday = f.status === 'OPEN' && f.ddate === today;
+        const clickable = canRespond && f.status === 'OPEN';
         return `
-        <div class="item ${f.status === 'CLOSED' ? 'closed' : ''}">
+        <div class="item ${f.status === 'CLOSED' ? 'closed' : ''} ${clickable ? 'can-click' : ''}" data-open-id="${clickable ? esc(f.id) : ''}">
           <div class="row" style="justify-content:space-between;align-items:center">
-            <label style="display:inline-flex;align-items:center;gap:8px;margin:0;cursor:pointer">
-              ${(f.status === 'OPEN' && canRespond) ? `<input type="checkbox" class="sel-f" data-id="${esc(f.id)}" ${selectedIds.has(f.id) ? 'checked' : ''} style="width:18px;height:18px;margin:0">` : ''}
+            <div style="display:inline-flex;align-items:center;gap:8px">
+              ${clickable ? `<input type="checkbox" class="sel-f" data-id="${esc(f.id)}" ${selectedIds.has(f.id) ? 'checked' : ''} style="width:18px;height:18px;margin:0">` : ''}
               <b>${esc(f.id)}</b> &bull; <span style="color:var(--blue)">${esc(f.ac || '-')}</span>
-            </label>
+            </div>
             <div style="display:flex;gap:6px;align-items:center">
               ${isOverdue ? '<span class="pill pill-due">OVERDUE</span>' : ''}
               ${isDueToday ? '<span class="pill pill-pending">DUE HARI INI</span>' : ''}
@@ -697,7 +772,10 @@ function listView() {
           <div style="font-size:13px;margin-bottom:8px">${esc(f.desc || '-')}</div>
           <div style="font-size:12px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px">
             <span>UIC: <b>${esc(f.uic)}</b> | Inspector: <b>${esc(f.cby || '-')}</b>${f.div ? ` | Feedback Div: <b>${esc(f.div)}</b>` : ''}</span>
-            ${f.photo ? `<a href="${esc(f.photo)}" target="_blank">Lihat Foto Finding</a>` : ''}
+            <span style="display:inline-flex;gap:10px;align-items:center">
+              ${clickable ? '<b style="color:var(--blue)">Ketuk card untuk jawab &rarr;</b>' : ''}
+              ${f.photo ? `<a href="${esc(f.photo)}" target="_blank">Foto Finding</a>` : ''}
+            </span>
           </div>
           ${f.status === 'CLOSED' ? `
             <div style="margin-top:8px;padding:8px;background:#ecfdf5;border-radius:8px;font-size:12px">
@@ -708,11 +786,23 @@ function listView() {
       }).join('');
     }
 
+    // Checkbox massal: hentikan propagasi agar tidak membuka modal satuan
     $('#findingList').querySelectorAll('.sel-f').forEach(chk => {
+      chk.onclick = e => e.stopPropagation();
       chk.onchange = e => {
         if (e.target.checked) selectedIds.add(chk.dataset.id);
         else selectedIds.delete(chk.dataset.id);
         syncBatchBtn();
+      };
+    });
+
+    // Klik card / baris untuk langsung buka feedback satuan
+    $('#findingList').querySelectorAll('[data-open-id]').forEach(el => {
+      const id = el.dataset.openId;
+      if (!id) return;
+      el.onclick = e => {
+        if (e.target.closest('a, input, button')) return;
+        openFeedbackModal([id]);
       };
     });
   };
@@ -738,53 +828,7 @@ function listView() {
   };
 
   if ($('#btnBatchFb')) {
-    $('#btnBatchFb').onclick = () => {
-      const ids = Array.from(selectedIds);
-      let fbPhoto = '';
-      const lockedDiv = (me.div || '-').toUpperCase();
-      const ov = document.createElement('div');
-      ov.id = 'md';
-      ov.innerHTML = `
-        <div class="sheet">
-          <h3>Input Feedback (${ids.length} Finding Terpilih)</h3>
-          <p style="font-size:12px;color:var(--muted)">ID: <b>${esc(ids.join(', '))}</b></p>
-
-          <label>Division Penjawab (Terkunci Sesuai Profil Akun)
-            <input type="text" value="${esc(lockedDiv)}" readonly>
-          </label>
-
-          <label>Corrective Action / Feedback <span style="color:var(--red)">*</span>
-            <textarea id="fbText" rows="3" placeholder="TULISKAN TINDAKAN PERBAIKAN UNTUK SELURUH ITEM TERPILIH..."></textarea>
-          </label>
-
-          <label>Foto Bukti Perbaikan (Opsional)
-            <input type="file" id="fbFile" accept="image/*" capture="environment">
-          </label>
-
-          <div class="row" style="margin-top:14px">
-            <button type="button" class="s" id="closeFb" style="flex:1">Batal</button>
-            <button type="button" class="p" id="submitFb" style="flex:1">Simpan &amp; Close (${ids.length})</button>
-          </div>
-        </div>`;
-      document.body.append(ov);
-
-      $('#fbFile').onchange = async e => {
-        if (e.target.files[0]) fbPhoto = await compressImage(e.target.files[0]);
-      };
-      $('#closeFb').onclick = () => ov.remove();
-      $('#submitFb').onclick = () => run(async () => {
-        await api('submit_feedback', {
-          ids,
-          div: lockedDiv,
-          fb: $('#fbText').value.trim().toUpperCase(),
-          fbphoto: fbPhoto
-        });
-        await loadAll();
-        ov.remove();
-        toast(`${ids.length} finding berhasil di-CLOSE`);
-        listView();
-      });
-    };
+    $('#btnBatchFb').onclick = () => openFeedbackModal(Array.from(selectedIds));
   }
 
   const doExport = fmt => run(async () => {
@@ -824,29 +868,29 @@ function dashView() {
         </div>
       </div>
 
-      <div class="row" style="margin-bottom:0">
-        <label style="flex:1;margin:0">Dari Tanggal
+      <div class="filter-bar fb-dash" style="margin-bottom:0">
+        <label class="f-field"><span>Dari Tanggal</span>
           <input type="date" id="dFrom">
         </label>
-        <label style="flex:1;margin:0">Sampai Tanggal
+        <label class="f-field"><span>Sampai Tanggal</span>
           <input type="date" id="dTo">
         </label>
-        <label style="flex:1;margin:0">Filter Area
+        <label class="f-field"><span>Area</span>
           <select id="dArea">
             <option value="">SEMUA AREA</option>
             ${uniqueAreas.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('')}
           </select>
         </label>
-        <label style="flex:1;margin:0">Filter UIC
+        <label class="f-field"><span>UIC</span>
           <select id="dUic">
             <option value="">SEMUA UIC</option>
             ${uniqueUics.map(u => `<option value="${esc(u)}">${esc(u)}</option>`).join('')}
           </select>
         </label>
-        <label style="flex:1.2;margin:0">Cari Data
-          <input id="dQuery" placeholder="A/C REG / NAMA / KATEGORI...">
+        <label class="f-field"><span>Cari Data</span>
+          <input id="dQuery" placeholder="A/C / NAMA / KATEGORI...">
         </label>
-        <div style="display:flex;align-items:flex-end">
+        <div class="f-actions">
           <button type="button" class="s" id="dReset">Reset</button>
         </div>
       </div>
@@ -942,6 +986,38 @@ function dashView() {
       charts[key] = new Chart($(elId), cfg);
     };
 
+    const noScaleBarOpts = (horizontal = false, showLegend = false) => ({
+      indexAxis: horizontal ? 'y' : 'x',
+      responsive: true,
+      maintainAspectRatio: false,
+      layout: { padding: horizontal ? { right: 28 } : { top: 22 } },
+      scales: {
+        x: {
+          display: !horizontal,
+          grid: { display: false },
+          border: { display: false },
+          ticks: { font: { size: 11, weight: '600' }, color: '#334155' }
+        },
+        y: {
+          display: horizontal,
+          grid: { display: false },
+          border: { display: false },
+          ticks: { font: { size: 11, weight: '600' }, color: '#334155' }
+        }
+      },
+      plugins: {
+        legend: { display: showLegend, position: 'top' },
+        datalabels: {
+          display: ctx => Number(ctx.dataset.data[ctx.dataIndex]) > 0,
+          anchor: 'end',
+          align: horizontal ? 'right' : 'top',
+          offset: 2,
+          color: '#0F172A',
+          font: { weight: '800', size: 11 }
+        }
+      }
+    });
+
     drawChart('daily', '#chDaily', {
       type: 'bar',
       data: {
@@ -951,7 +1027,7 @@ function dashView() {
           { label: 'Finding Closed', data: sortedDates.map(d => dailyMap[d].outCnt), backgroundColor: '#16a34a', borderRadius: 4 }
         ]
       },
-      options: { responsive: true, maintainAspectRatio: false }
+      options: noScaleBarOpts(false, true)
     });
 
     drawChart('status', '#chStatus', {
@@ -960,7 +1036,19 @@ function dashView() {
         labels: ['OPEN (ON-TIME)', 'OVERDUE', 'CLOSED'],
         datasets: [{ data: [Math.max(0, open - overdue), overdue, closed], backgroundColor: ['#f59e0b', '#dc2626', '#16a34a'] }]
       },
-      options: { responsive: true, maintainAspectRatio: false }
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'right' },
+          datalabels: {
+            display: ctx => Number(ctx.dataset.data[ctx.dataIndex]) > 0,
+            color: '#FFFFFF',
+            font: { weight: '800', size: 12 },
+            formatter: val => val
+          }
+        }
+      }
     });
 
     const groupCount = key => {
@@ -973,21 +1061,21 @@ function dashView() {
     drawChart('area', '#chArea', {
       type: 'bar',
       data: { labels: Object.keys(areaM), datasets: [{ label: 'Findings', data: Object.values(areaM), backgroundColor: '#0d9488', borderRadius: 4 }] },
-      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+      options: noScaleBarOpts(false, false)
     });
 
     const itemM = groupCount('item');
     drawChart('item', '#chItem', {
       type: 'bar',
       data: { labels: Object.keys(itemM), datasets: [{ label: 'Findings', data: Object.values(itemM), backgroundColor: '#f59e0b', borderRadius: 4 }] },
-      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+      options: noScaleBarOpts(false, false)
     });
 
     const uicM = groupCount('uic');
     drawChart('uic', '#chUic', {
       type: 'bar',
       data: { labels: Object.keys(uicM), datasets: [{ label: 'Findings', data: Object.values(uicM), backgroundColor: '#002240', borderRadius: 4 }] },
-      options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+      options: noScaleBarOpts(true, false)
     });
 
     const buildRank = (items, extractor, denom, emptyMsg) => {
@@ -1063,45 +1151,73 @@ function adminView() {
 
     app.innerHTML = `
       <div class="card">
-        <h3>Tambah Akun Pengguna Baru</h3>
-        <p style="font-size:12px;color:var(--muted)">
-          Admin mendefinisikan NIP, Nama, Unit/Division (wajib 3 huruf), Role, dan Password sementara.
-        </p>
-        <div class="row">
-          <input id="admNip" placeholder="NIP (TANPA SPASI)">
-          <input id="admName" placeholder="NAMA LENGKAP">
-          <input id="admDiv" maxlength="3" placeholder="UNIT / DIV (3 HURUF, MIS: TBR)">
+        <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:0">
+          <div>
+            <h3 style="margin:0">Manajemen &amp; Persetujuan Akun (${users.length})</h3>
+            <small style="color:var(--muted)">Kelola akses pengguna, persetujuan pendaftaran, dan akun baru</small>
+          </div>
+          <div class="row" style="margin:0;align-items:center">
+            ${pendingCount ? `<span class="pill pill-pending">${pendingCount} MENUNGGU ACC</span>` : ''}
+            <button type="button" class="p" id="btnToggleAddUser" style="width:auto">
+              ${ICO.plus}<span>Tambah Akun Baru</span>
+            </button>
+          </div>
         </div>
-        <div class="row" style="margin-bottom:0">
-          <input id="admTempPw" placeholder="Password Sementara">
-          <select id="admRole">
-            <option value="inspector">SURVEILLANCE INSPECTOR (INPUT FINDING)</option>
-            <option value="responder">ACTION RESPONDER (JAWAB / FEEDBACK)</option>
-            <option value="admin">ADMINISTRATOR</option>
-          </select>
-          <button type="button" class="p" id="btnAddUser" style="flex:1">Buat Akun</button>
+
+        <div id="addUserBox" hidden style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border)">
+          <p style="font-size:12px;color:var(--muted);margin-top:0">
+            Admin mendefinisikan NIP, Nama, Unit/Division (wajib 3 huruf), Role, dan Password sementara.
+          </p>
+          <div class="filter-bar fb-dash">
+            <label class="f-field"><span>NIP (Tanpa Spasi)</span>
+              <input id="admNip" placeholder="CONTOH: 583453">
+            </label>
+            <label class="f-field"><span>Nama Lengkap</span>
+              <input id="admName" placeholder="NAMA LENGKAP">
+            </label>
+            <label class="f-field"><span>Unit / Div (3 Huruf)</span>
+              <input id="admDiv" maxlength="3" placeholder="TBR / TBP">
+            </label>
+            <label class="f-field"><span>Password Sementara</span>
+              <input id="admTempPw" placeholder="Password Awal">
+            </label>
+            <label class="f-field"><span>Role Akses</span>
+              <select id="admRole">
+                <option value="inspector">INSPECTOR (INPUT)</option>
+                <option value="responder">RESPONDER (FEEDBACK)</option>
+                <option value="admin">ADMINISTRATOR</option>
+              </select>
+            </label>
+            <div class="f-actions">
+              <button type="button" class="p" id="btnAddUser">Simpan Akun</button>
+            </div>
+          </div>
         </div>
       </div>
 
       <div class="card">
-        <div class="row" style="justify-content:space-between;align-items:center">
-          <h3 style="margin:0">Manajemen &amp; Persetujuan Akun (${users.length})</h3>
-          ${pendingCount ? `<span class="pill pill-pending">${pendingCount} MENUNGGU ACC</span>` : ''}
-        </div>
-
-        <div class="row">
-          <input id="uSearch" placeholder="CARI NAMA / NIP / UNIT..." style="flex:1.5">
-          <select id="uFilterSt" style="flex:1">
-            <option value="">SEMUA STATUS</option>
-            <option value="pending">MENUNGGU ACC</option>
-            <option value="active">AKTIF</option>
-          </select>
-          <select id="uFilterRole" style="flex:1">
-            <option value="">SEMUA ROLE</option>
-            <option value="inspector">INSPECTOR</option>
-            <option value="responder">RESPONDER</option>
-            <option value="admin">ADMIN</option>
-          </select>
+        <div class="filter-bar fb-admin">
+          <label class="f-field"><span>Cari Pengguna</span>
+            <input id="uSearch" placeholder="CARI NAMA / NIP / UNIT...">
+          </label>
+          <label class="f-field"><span>Filter Status</span>
+            <select id="uFilterSt">
+              <option value="">SEMUA STATUS</option>
+              <option value="pending">MENUNGGU ACC</option>
+              <option value="active">AKTIF</option>
+            </select>
+          </label>
+          <label class="f-field"><span>Filter Role</span>
+            <select id="uFilterRole">
+              <option value="">SEMUA ROLE</option>
+              <option value="inspector">INSPECTOR</option>
+              <option value="responder">RESPONDER</option>
+              <option value="admin">ADMIN</option>
+            </select>
+          </label>
+          <div class="f-actions">
+            <button type="button" class="s" id="uReset">Reset</button>
+          </div>
         </div>
 
         <div id="adminUserList"></div>
@@ -1215,6 +1331,21 @@ function adminView() {
     $('#uSearch').oninput = renderUsers;
     $('#uFilterSt').onchange = renderUsers;
     $('#uFilterRole').onchange = renderUsers;
+    $('#uReset').onclick = () => {
+      $('#uSearch').value = '';
+      $('#uFilterSt').value = '';
+      $('#uFilterRole').value = '';
+      renderUsers();
+    };
+
+    $('#btnToggleAddUser').onclick = () => {
+      const box = $('#addUserBox');
+      const isHidden = box.hidden;
+      box.hidden = !isHidden;
+      $('#btnToggleAddUser').innerHTML = isHidden
+        ? `<span>Tutup Form</span>`
+        : `${ICO.plus}<span>Tambah Akun Baru</span>`;
+    };
 
     $('#admNip').oninput = e => e.target.value = e.target.value.replace(/\s+/g, '').toUpperCase();
     $('#admDiv').oninput = e => e.target.value = e.target.value.replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
