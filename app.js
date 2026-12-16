@@ -6,7 +6,6 @@ const AREA_DEFAULTS = [
   'HANGAR 3 LINE 1',
   'HANGAR 3 LINE 2',
   'HANGAR 3 LINE 3'
-  
 ];
 const ITEM_FINDINGS = ['SYSTEM', 'CABIN', 'STRUCTURE', 'NON A/C'];
 const ROLE_LABELS = {
@@ -2251,61 +2250,121 @@ function adminView() {
       const ov = document.createElement('div');
       ov.id = 'md';
       ov.innerHTML = `
-        <div class="sheet">
-          <h3>Tambah Akun Pengguna Baru</h3>
-          <p style="font-size:12px;color:var(--muted)">
-            Admin mendefinisikan NIP, Nama, Unit/Division (2 atau 3 huruf), Role, dan Password sementara.
-          </p>
+        <div class="sheet" style="max-width:680px">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:8px">
+            <div>
+              <h3 style="margin:0">Tambah Akun Pengguna Baru</h3>
+              <p style="font-size:12px;color:var(--muted);margin:4px 0 0">
+                Input 1 atau banyak pengguna sekaligus. <b>Role Akses</b> dan <b>Password Sementara</b> di bawah berlaku untuk semua pengguna yang ditambahkan.
+              </p>
+            </div>
+            <button type="button" class="s" id="btnAddUserRow" style="flex-shrink:0;padding:7px 12px">
+              ${ICO.plus}<span>Tambah Baris</span>
+            </button>
+          </div>
 
-          <label>NIP (Tanpa Spasi) <span style="color:var(--red)">*</span>
-            <input id="admNip" placeholder="CONTOH: 583453" autocomplete="off">
-          </label>
+          <div style="display:grid;grid-template-columns:1.15fr 1fr;gap:10px;background:#F8FAFC;border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:12px">
+            <label style="margin-bottom:0">Role Akses (Berlaku untuk Semua) <span style="color:var(--red)">*</span>
+              <select id="admRole">
+                <option value="inspector">SURVEILLANCE INSPECTOR (INPUT FINDING)</option>
+                <option value="responder">ACTION RESPONDER (TINDAK LANJUT)</option>
+                <option value="admin">ADMINISTRATOR</option>
+              </select>
+            </label>
 
-          <label>Nama Lengkap <span style="color:var(--red)">*</span>
-            <input id="admName" placeholder="NAMA LENGKAP" autocomplete="off">
-          </label>
+            <label style="margin-bottom:0">Password Sementara (Berlaku untuk Semua) <span style="color:var(--red)">*</span>
+              <input id="admTempPw" class="no-upper" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Min. 6 karakter" autocomplete="off">
+            </label>
+          </div>
 
-          <label>Unit / Division (2 atau 3 Huruf) <span style="color:var(--red)">*</span>
-            <input id="admDiv" maxlength="3" placeholder="CONTOH: TB / TBR / TBP" autocomplete="off">
-          </label>
+          <div style="display:grid;grid-template-columns:115px 1fr 82px 34px;gap:8px;padding:0 4px 6px;font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase">
+            <div>NIP <span style="color:var(--red)">*</span></div>
+            <div>Nama Lengkap <span style="color:var(--red)">*</span></div>
+            <div>Unit <span style="color:var(--red)">*</span></div>
+            <div></div>
+          </div>
 
-          <label>Role Akses <span style="color:var(--red)">*</span>
-            <select id="admRole">
-              <option value="inspector">SURVEILLANCE INSPECTOR (INPUT FINDING)</option>
-              <option value="responder">ACTION RESPONDER (TINDAK LANJUT)</option>
-              <option value="admin">ADMINISTRATOR</option>
-            </select>
-          </label>
+          <div id="batchUserRows" style="display:flex;flex-direction:column;gap:8px;max-height:38vh;overflow-y:auto;padding-right:2px"></div>
 
-          <label>Password Sementara <span style="color:var(--red)">*</span>
-            <input id="admTempPw" class="no-upper" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Masukkan password awal" autocomplete="off">
-          </label>
-
-          <div class="row" style="margin-top:14px">
+          <div class="row" style="margin-top:14px;margin-bottom:0">
             <button type="button" class="s" id="cancelAddUser" style="flex:1">Batal</button>
-            <button type="button" class="p" id="btnAddUser" style="flex:1">Simpan Akun</button>
+            <button type="button" class="p" id="btnAddUser" style="flex:1">Simpan Semua Akun (<span id="lblBatchUserCnt">1</span>)</button>
           </div>
         </div>`;
       document.body.append(ov);
 
-      $('#admNip').oninput = e => e.target.value = e.target.value.replace(/\s+/g, '').toUpperCase();
-      $('#admDiv').oninput = e => e.target.value = e.target.value.replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
+      const rowsWrap = $('#batchUserRows');
+      const syncRowCount = () => {
+        const rows = rowsWrap.querySelectorAll('.b-user-row');
+        $('#lblBatchUserCnt').textContent = rows.length;
+        rows.forEach((r, idx) => {
+          const delBtn = r.querySelector('.btn-del-urow');
+          if (delBtn) delBtn.style.visibility = rows.length > 1 ? 'visible' : 'hidden';
+          r.dataset.idx = idx;
+        });
+      };
+
+      const appendUserRow = () => {
+        const row = document.createElement('div');
+        row.className = 'b-user-row';
+        row.style.cssText = 'display:grid;grid-template-columns:115px 1fr 82px 34px;gap:8px;align-items:center';
+        row.innerHTML = `
+          <input class="bu-nip" placeholder="583453" autocomplete="off" style="margin-top:0;padding:8px 10px">
+          <input class="bu-name" placeholder="NAMA LENGKAP" autocomplete="off" style="margin-top:0;padding:8px 10px">
+          <input class="bu-div" maxlength="3" placeholder="TBR" autocomplete="off" style="margin-top:0;padding:8px 10px;text-align:center">
+          <button type="button" class="act-icon-btn del btn-del-urow" title="Hapus Baris">${ICO.trash}</button>
+        `;
+        row.querySelector('.bu-nip').oninput = e => {
+          e.target.value = e.target.value.replace(/\s+/g, '').toUpperCase();
+        };
+        row.querySelector('.bu-div').oninput = e => {
+          e.target.value = e.target.value.replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
+        };
+        row.querySelector('.btn-del-urow').onclick = () => {
+          row.remove();
+          syncRowCount();
+        };
+        rowsWrap.append(row);
+        syncRowCount();
+      };
+
+      appendUserRow();
+      $('#btnAddUserRow').onclick = () => {
+        appendUserRow();
+        rowsWrap.scrollTop = rowsWrap.scrollHeight;
+      };
       $('#cancelAddUser').onclick = () => ov.remove();
 
       $('#btnAddUser').onclick = () => run(async () => {
-        if (!/^[A-Z]{2,3}$/.test($('#admDiv').value)) throw new Error('Unit / Division harus 2 atau 3 huruf');
-        await api('admin_create_user', {
-          nip: $('#admNip').value.trim().toUpperCase(),
-          n: $('#admName').value.trim().toUpperCase(),
-          div: $('#admDiv').value.trim().toUpperCase(),
-          pw: $('#admTempPw').value,
-          r: $('#admRole').value
+        const tempPw = $('#admTempPw').value.trim();
+        const role = $('#admRole').value;
+        if (tempPw.length < 6) throw new Error('Password sementara minimal 6 karakter');
+
+        const rowEls = Array.from(rowsWrap.querySelectorAll('.b-user-row'));
+        const seenNips = new Set();
+        const list = rowEls.map((r, i) => {
+          const nip = r.querySelector('.bu-nip').value.trim().toUpperCase();
+          const n = r.querySelector('.bu-name').value.trim().toUpperCase();
+          const div = r.querySelector('.bu-div').value.trim().toUpperCase();
+          const rowNo = i + 1;
+          if (!nip || !n || !div) throw new Error(`Baris ${rowNo}: NIP, Nama Lengkap, dan Unit wajib diisi`);
+          if (!/^[A-Z]{2,3}$/.test(div)) throw new Error(`Baris ${rowNo} (${nip}): Unit harus 2 atau 3 huruf`);
+          if (seenNips.has(nip)) throw new Error(`Baris ${rowNo}: NIP "${nip}" duplikat di dalam daftar input`);
+          seenNips.add(nip);
+          return { nip, n, div };
+        });
+
+        const res = await api('admin_create_users_batch', {
+          users: list,
+          pw: tempPw,
+          r: role
         });
         ov.remove();
-        toast('Akun pengguna berhasil dibuat');
+        toast(`${res.count} akun pengguna berhasil dibuat`);
         adminView();
       });
     };
+
   });
 }
 
