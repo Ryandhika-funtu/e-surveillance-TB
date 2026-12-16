@@ -730,6 +730,7 @@ function listView() {
 
   const renderList = () => {
     const q = $('#qSearch').value.trim().toUpperCase();
+    const repSet = computeRepetitiveSet(state.findings);
 
     const filtered = state.findings
       .filter(f => {
@@ -737,10 +738,12 @@ function listView() {
         const sIso = parseIsoDate(f.sdate);
         const dIso = parseIsoDate(f.ddate);
         const isOverdue = f.status === 'OPEN' && dIso && dIso < today;
+        const isRep = repSet.has(f.id);
         const searchable = [
           f.id, sIso, fmtDateEn(sIso), dIso, fmtDateEn(dIso), f.ac, f.area, f.darea, f.item,
           f.kat, f.sub, f.uic, f.div, f.status, f.desc, f.cby, f.fbby,
-          isOverdue ? 'OVERDUE' : ''
+          isOverdue ? 'OVERDUE' : '',
+          isRep ? 'REPETITIVE' : ''
         ].join(' ').toUpperCase();
         return q.split(/\s+/).every(term => searchable.includes(term));
       })
@@ -784,6 +787,7 @@ function listView() {
                 const dDisp = fmtDateEn(f.ddate);
                 const isOverdue = f.status === 'OPEN' && dIso && dIso < today;
                 const isDueToday = f.status === 'OPEN' && dIso === today;
+                const isRep = repSet.has(f.id);
                 const clickable = canInteractOpen && f.status === 'OPEN';
                 return `
                   <tr class="${clickable ? 'can-click' : ''}" data-open-id="${clickable ? esc(f.id) : ''}">
@@ -811,6 +815,7 @@ function listView() {
                       ${clickable ? `<div style="font-size:10.5px;color:var(--blue);font-weight:700;margin-top:3px">${me ? 'Klik baris untuk tindak lanjut' : 'Login untuk tindak lanjut'}</div>` : ''}
                       ${isOverdue ? '<div style="margin-top:4px"><span class="pill pill-due">OVERDUE</span></div>' : ''}
                       ${isDueToday ? '<div style="margin-top:4px"><span class="pill pill-pending">DUE TODAY</span></div>' : ''}
+                      ${isRep ? '<div style="margin-top:4px"><span class="pill pill-rep">REPETITIVE</span></div>' : ''}
                       ${f.status === 'CLOSED' ? `<div style="font-size:11px;color:#065f46;margin-top:4px"><b>${esc(f.fbby)} (${esc(f.div || '-')}):</b> ${esc(f.fb)}</div>` : ''}
                     </td>
                     <td style="white-space:nowrap">
@@ -838,6 +843,7 @@ function listView() {
         const dDisp = fmtDateEn(f.ddate);
         const isOverdue = f.status === 'OPEN' && dIso && dIso < today;
         const isDueToday = f.status === 'OPEN' && dIso === today;
+        const isRep = repSet.has(f.id);
         const clickable = canInteractOpen && f.status === 'OPEN';
         return `
         <div class="item ${f.status === 'CLOSED' ? 'closed' : ''} ${clickable ? 'can-click' : ''}" data-open-id="${clickable ? esc(f.id) : ''}">
@@ -846,7 +852,8 @@ function listView() {
               ${canRespond && f.status === 'OPEN' ? `<input type="checkbox" class="sel-f" data-id="${esc(f.id)}" ${selectedIds.has(f.id) ? 'checked' : ''} style="width:18px;height:18px;margin:0">` : ''}
               <b>${esc(f.id)}</b> &bull; <span style="color:var(--blue)">${esc(f.ac || '-')}</span>
             </div>
-            <div style="display:flex;gap:6px;align-items:center">
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+              ${isRep ? '<span class="pill pill-rep">REPETITIVE</span>' : ''}
               ${isOverdue ? '<span class="pill pill-due">OVERDUE</span>' : ''}
               ${isDueToday ? '<span class="pill pill-pending">DUE TODAY</span>' : ''}
               <span class="badge ${f.status === 'CLOSED' ? 'ok' : ''}">${esc(f.status)}</span>
@@ -924,7 +931,41 @@ function listView() {
 }
 
 // ----------------------------------------------------------------------------
-// DASHBOARD ANALITIK: ALL, WEEK, MONTH, WEEKLY (1 THN), MONTHLY (1 THN)
+// HELPER REPETITIVE (KEJADIAN BERULANG DALAM 1 MINGGU + 2 HARI = <= 9 HARI)
+// ----------------------------------------------------------------------------
+function computeRepetitiveSet(findings) {
+  const repIds = new Set();
+  const groups = {};
+  (findings || []).forEach(f => {
+    const iso = parseIsoDate(f.sdate);
+    if (!iso) return;
+    const ms = Date.parse(iso + 'T00:00:00Z');
+    if (isNaN(ms)) return;
+    const key = [f.uic || '', f.kat || '', f.sub || ''].map(x => String(x).trim().toUpperCase()).join('||');
+    if (!groups[key]) groups[key] = [];
+    groups[key].push({ id: f.id, ms });
+  });
+
+  const WINDOW_MS = 9 * 86400000; // 1 minggu (7 hari) + 2 hari = 9 hari
+  Object.values(groups).forEach(arr => {
+    if (arr.length < 2) return;
+    arr.sort((a, b) => a.ms - b.ms);
+    for (let i = 0; i < arr.length; i++) {
+      for (let j = i + 1; j < arr.length; j++) {
+        if (arr[j].ms - arr[i].ms <= WINDOW_MS) {
+          repIds.add(arr[i].id);
+          repIds.add(arr[j].id);
+        } else {
+          break;
+        }
+      }
+    }
+  });
+  return repIds;
+}
+
+// ----------------------------------------------------------------------------
+// DASHBOARD ANALITIK: DYNAMIC DRILL-DOWN, KATEGORI, REPETITIVE & PER UNIT
 // ----------------------------------------------------------------------------
 function dashView() {
   const today = todayWibStr();
@@ -936,7 +977,14 @@ function dashView() {
     const cv = $(sel);
     if (cv) charts[key] = new Chart(cv, cfg);
   };
+
   let periodMode = 'all';
+  let selectedUnit = 'ALL';
+  let selectedKatDetail = 'ALL';
+  let showAllInspector = false;
+  let showAllResponder = false;
+  let lastFilteredRows = [];
+  let lastRepSet = new Set();
 
   const getWeekBounds = iso => {
     const [y, m, d] = iso.split('-').map(Number);
@@ -961,12 +1009,96 @@ function dashView() {
   const curMonth = today.slice(0, 7);
   const [wkStart, wkEnd] = getWeekBounds(today);
 
+  const openDrillModal = (title, items, subtitle = '') => {
+    const prev = $('#md');
+    if (prev) prev.remove();
+    const repSet = computeRepetitiveSet(state.findings);
+
+    const ov = document.createElement('div');
+    ov.id = 'md';
+    ov.innerHTML = `
+      <div class="sheet" style="max-width:920px">
+        <div class="row" style="justify-content:space-between;align-items:flex-start;margin-bottom:10px">
+          <div>
+            <h3 style="margin:0">${esc(title)}</h3>
+            <small style="color:var(--muted)">${esc(subtitle || `Menampilkan ${items.length} temuan`)}</small>
+          </div>
+          <button type="button" class="s" id="closeDrillTop" style="padding:6px 12px">Tutup</button>
+        </div>
+
+        ${!items.length ? '<div style="padding:16px 0;color:var(--muted)">Tidak ada data temuan pada pilihan ini.</div>' : `
+          <div class="tbl-wrap" style="max-height:62vh;overflow:auto">
+            <table class="data-tbl" style="min-width:680px">
+              <thead>
+                <tr>
+                  <th>ID &amp; Tanggal</th>
+                  <th>A/C &amp; Area</th>
+                  <th>Kategori &amp; Checklist</th>
+                  <th>UIC</th>
+                  <th>Status</th>
+                  <th>Foto</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${items.map(f => {
+                  const dIso = parseIsoDate(f.ddate);
+                  const isOverdue = f.status === 'OPEN' && dIso && dIso < today;
+                  const isRep = repSet.has(f.id);
+                  return `
+                    <tr>
+                      <td>
+                        <b>${esc(f.id)}</b><br>
+                        <small style="color:var(--muted)">Date: ${esc(fmtDateEn(f.sdate))}<br>Due: <b>${esc(fmtDateEn(f.ddate))}</b></small>
+                      </td>
+                      <td>
+                        <b style="color:var(--blue)">${esc(f.ac || '-')}</b><br>
+                        <span style="font-size:12px">${esc(f.area)}</span><br>
+                        <small style="color:var(--muted)">${esc(f.darea || '-')}</small>
+                      </td>
+                      <td style="max-width:260px">
+                        <div style="font-weight:700;font-size:12px">${esc(f.kat)} &rarr; ${esc(f.sub)}</div>
+                        <div style="font-size:11.5px;color:#334155;margin-top:2px">${esc(f.desc || '-')}</div>
+                        <small style="color:var(--muted)">Inspector: ${esc(f.cby || '-')}</small>
+                      </td>
+                      <td><b>${esc(f.uic)}</b></td>
+                      <td>
+                        <span class="badge ${f.status === 'CLOSED' ? 'ok' : ''}">${esc(f.status)}</span>
+                        ${isOverdue ? '<div style="margin-top:3px"><span class="pill pill-due">OVERDUE</span></div>' : ''}
+                        ${isRep ? '<div style="margin-top:3px"><span class="pill pill-rep">REPETITIVE</span></div>' : ''}
+                        ${f.status === 'CLOSED' ? `<div style="font-size:11px;color:#065f46;margin-top:3px"><b>${esc(f.fbby)}:</b> ${esc(f.fb)}</div>` : ''}
+                      </td>
+                      <td style="white-space:nowrap">
+                        ${f.photo ? `<a href="${esc(f.photo)}" target="_blank">Temuan</a>` : '-'}
+                        ${f.fbphoto ? `<br><a href="${esc(f.fbphoto)}" target="_blank">Perbaikan</a>` : ''}
+                      </td>
+                    </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        `}
+      </div>`;
+    document.body.append(ov);
+    $('#closeDrillTop').onclick = () => ov.remove();
+    ov.onclick = e => { if (e.target === ov) ov.remove(); };
+  };
+
+  const allUnits = Array.from(new Set([
+    ...(state.uics || []),
+    ...(state.findings || []).map(x => String(x.uic || '').trim().toUpperCase()).filter(Boolean)
+  ])).sort();
+
+  const allKats = Array.from(new Set([
+    ...Object.keys(state.katMap || {}),
+    ...(state.findings || []).map(x => String(x.kat || '').trim().toUpperCase()).filter(Boolean)
+  ])).sort();
+
   app.innerHTML = `
     <div class="card">
       <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px">
         <div>
           <h3 style="margin:0">Executive Dashboard e-Surveillance TB</h3>
-          <small style="color:var(--muted)">Pemantauan temuan, batas waktu penyelesaian, tren periode, dan kontribusi personel</small>
+          <small style="color:var(--muted)">Klik KPI, Bar/Chart, Top 3, atau sel tabel Unit untuk melihat detail temuan</small>
         </div>
         <div class="row" style="margin:0">
           <button type="button" class="ex" id="dashXlsx">${ICO.dl}<span>Export Excel</span></button>
@@ -983,8 +1115,13 @@ function dashView() {
           <option value="monthly">MONTHLY (TREN BULANAN ${curYear})</option>
         </select>
 
+        <select id="dUnitFilter" aria-label="Filter Unit UIC" style="width:200px">
+          <option value="ALL" selected>UNIT (UIC): SEMUA UNIT</option>
+          ${allUnits.map(u => `<option value="${esc(u)}">UNIT: ${esc(u)}</option>`).join('')}
+        </select>
+
         <div class="search-bar" style="margin-bottom:0;flex:1">
-          <input id="dQuery" placeholder="CARI TANGGAL (DD MMM YYYY), A/C REG, AREA, UIC, STATUS, KATEGORI, ATAU NAMA PERSONEL...">
+          <input id="dQuery" placeholder="CARI TANGGAL, A/C REG, AREA, UIC, KATEGORI, REPETITIVE, ATAU NAMA...">
           <button type="button" class="s" id="dReset">Reset</button>
         </div>
       </div>
@@ -998,62 +1135,111 @@ function dashView() {
     </div>
 
     <div class="chart-grid">
+      <div class="card">
+        <h4><span>Temuan per Kategori</span><small style="color:var(--muted)">Klik bar untuk filter detail &amp; lihat data</small></h4>
+        <div style="height:230px"><canvas id="chKat"></canvas></div>
+      </div>
+      <div class="card">
+        <h4>
+          <span id="lblSubChartTitle">Detail Sub-Kategori / Checklist</span>
+          <select id="dKatDetail" style="width:auto;min-width:160px;margin:0;padding:4px 26px 4px 8px;font-size:11px;height:28px">
+            <option value="ALL">SEMUA KATEGORI</option>
+            ${allKats.map(k => `<option value="${esc(k)}">${esc(k)}</option>`).join('')}
+          </select>
+        </h4>
+        <div style="height:230px"><canvas id="chSub"></canvas></div>
+      </div>
+    </div>
+
+    <div class="chart-grid">
       <div class="card"><h4>Status Temuan</h4><div style="height:210px"><canvas id="chStatus"></canvas></div></div>
       <div class="card"><h4>Temuan per Area</h4><div style="height:210px"><canvas id="chArea"></canvas></div></div>
-      <div class="card"><h4>Kategori Temuan (System / Cabin / Structure / Non A/C)</h4><div style="height:210px"><canvas id="chItem"></canvas></div></div>
-      <div class="card"><h4>Distribusi per UIC</h4><div style="height:210px"><canvas id="chUic"></canvas></div></div>
+      <div class="card"><h4>Item Finding (System / Cabin / Structure / Non A/C)</h4><div style="height:210px"><canvas id="chItem"></canvas></div></div>
+      <div class="card"><h4>Distribusi per UIC (Unit)</h4><div style="height:210px"><canvas id="chUic"></canvas></div></div>
+    </div>
+
+    <div class="card">
+      <h4>
+        <span>Matriks Performa &amp; Repetitive per Unit (UIC)</span>
+        <small style="color:var(--muted)">Repetitive = berulang dalam &le; 9 hari (1 minggu + 2 hari) &bull; Klik angka untuk detail</small>
+      </h4>
+      <div id="unitMatrixWrap"></div>
     </div>
 
     <div class="chart-grid">
       <div class="card">
-        <h4><span>Surveillance Inspector</span><small style="color:var(--muted)">Peringkat Pelapor Temuan</small></h4>
+        <h4>
+          <span>Surveillance Inspector</span>
+          <button type="button" class="s" id="btnToggleInsp" style="padding:3px 10px;font-size:11px">Lihat Semua</button>
+        </h4>
         <div id="rankInspector" class="rank-list"></div>
       </div>
       <div class="card">
-        <h4><span>Action Responder</span><small style="color:var(--muted)">Peringkat Penyelesaian Tindak Lanjut</small></h4>
+        <h4>
+          <span>Action Responder</span>
+          <button type="button" class="s" id="btnToggleResp" style="padding:3px 10px;font-size:11px">Lihat Semua</button>
+        </h4>
         <div id="rankResponder" class="rank-list"></div>
       </div>
     </div>`;
 
   const renderDash = () => {
     const fQ = $('#dQuery').value.trim().toUpperCase();
+    const globalRepSet = computeRepetitiveSet(state.findings);
+    lastRepSet = globalRepSet;
 
     const rows = state.findings.filter(f => {
       const sIso = parseIsoDate(f.sdate);
       const dIso = parseIsoDate(f.ddate);
+      if (selectedUnit !== 'ALL' && String(f.uic || '').toUpperCase() !== selectedUnit) return false;
       if (periodMode === 'week' && !(sIso >= wkStart && sIso <= wkEnd)) return false;
       if (periodMode === 'month' && !sIso.startsWith(curMonth)) return false;
       if ((periodMode === 'weekly' || periodMode === 'monthly') && !sIso.startsWith(curYear)) return false;
 
       if (!fQ) return true;
       const isOverdue = f.status === 'OPEN' && dIso && dIso < today;
+      const isRep = globalRepSet.has(f.id);
       const searchable = [
         f.id, sIso, fmtDateEn(sIso), dIso, fmtDateEn(dIso), f.ac, f.area, f.darea, f.item,
         f.kat, f.sub, f.uic, f.div, f.status, f.desc, f.cby, f.fbby,
-        isOverdue ? 'OVERDUE' : ''
+        isOverdue ? 'OVERDUE' : '',
+        isRep ? 'REPETITIVE' : ''
       ].join(' ').toUpperCase();
       return fQ.split(/\s+/).every(term => searchable.includes(term));
     });
+    lastFilteredRows = rows;
 
     const total = rows.length;
-    const closed = rows.filter(x => x.status === 'CLOSED').length;
-    const open = total - closed;
-    const overdue = rows.filter(x => {
+    const closedList = rows.filter(x => x.status === 'CLOSED');
+    const openList = rows.filter(x => x.status !== 'CLOSED');
+    const overdueList = rows.filter(x => {
       const dIso = parseIsoDate(x.ddate);
       return x.status === 'OPEN' && dIso && dIso < today;
-    }).length;
-    const dueToday = rows.filter(x => x.status === 'OPEN' && parseIsoDate(x.ddate) === today).length;
-    const rate = total ? Math.round((closed / total) * 100) : 0;
+    });
+    const repList = rows.filter(x => globalRepSet.has(x.id));
+    const rate = total ? Math.round((closedList.length / total) * 100) : 0;
 
     $('#dashKpis').innerHTML = `
-      <div class="kpi-card"><small>Total Findings</small><div class="kpi-val">${total}</div><div class="kpi-sub">Sesuai periode terpilih</div></div>
-      <div class="kpi-card" style="border-top-color:var(--red)"><small>Status Open</small><div class="kpi-val" style="color:var(--red)">${open}</div><div class="kpi-sub">Belum closed</div></div>
-      <div class="kpi-card" style="border-top-color:var(--green)"><small>Status Closed</small><div class="kpi-val" style="color:var(--green)">${closed}</div><div class="kpi-sub">Sudah ditindaklanjuti</div></div>
-      <div class="kpi-card" style="border-top-color:#b91c1c"><small>Overdue (Lewat Due)</small><div class="kpi-val" style="color:#b91c1c">${overdue}</div><div class="kpi-sub">Melewati batas H+1</div></div>
-      <div class="kpi-card" style="border-top-color:var(--amber)"><small>Due Today</small><div class="kpi-val" style="color:#b45309">${dueToday}</div><div class="kpi-sub">Due ${esc(todayDisp)}</div></div>
-      <div class="kpi-card" style="border-top-color:var(--blue)"><small>Closure Rate</small><div class="kpi-val" style="color:var(--blue)">${rate}%</div><div class="kpi-sub">${closed} dari ${total} selesai</div></div>
+      <div class="kpi-card kpi-click" data-kpi="all"><small>Total Findings</small><div class="kpi-val">${total}</div><div class="kpi-sub">Klik untuk detail</div></div>
+      <div class="kpi-card kpi-click" data-kpi="open" style="border-top-color:var(--red)"><small>Status Open</small><div class="kpi-val" style="color:var(--red)">${openList.length}</div><div class="kpi-sub">Klik untuk detail</div></div>
+      <div class="kpi-card kpi-click" data-kpi="closed" style="border-top-color:var(--green)"><small>Status Closed</small><div class="kpi-val" style="color:var(--green)">${closedList.length}</div><div class="kpi-sub">Klik untuk detail</div></div>
+      <div class="kpi-card kpi-click" data-kpi="overdue" style="border-top-color:#b91c1c"><small>Overdue (Lewat Due)</small><div class="kpi-val" style="color:#b91c1c">${overdueList.length}</div><div class="kpi-sub">Melewati batas H+1</div></div>
+      <div class="kpi-card kpi-click" data-kpi="rep" style="border-top-color:#7c3aed"><small>Repetitive (&le; 9 Hari)</small><div class="kpi-val" style="color:#7c3aed">${repList.length}</div><div class="kpi-sub">Berulang 1 mgg + 2 hr</div></div>
+      <div class="kpi-card kpi-click" data-kpi="closed" style="border-top-color:var(--blue)"><small>Closure Rate</small><div class="kpi-val" style="color:var(--blue)">${rate}%</div><div class="kpi-sub">${closedList.length} dari ${total} selesai</div></div>
     `;
 
+    $('#dashKpis').querySelectorAll('.kpi-click').forEach(card => {
+      card.onclick = () => {
+        const k = card.dataset.kpi;
+        if (k === 'open') openDrillModal('Detail Findings - STATUS OPEN', openList);
+        else if (k === 'closed') openDrillModal('Detail Findings - STATUS CLOSED', closedList);
+        else if (k === 'overdue') openDrillModal('Detail Findings - OVERDUE', overdueList);
+        else if (k === 'rep') openDrillModal('Detail Findings - REPETITIVE (Berulang <= 9 Hari)', repList);
+        else openDrillModal('Detail Semua Findings Terfilter', rows);
+      };
+    });
+
+    // Trend Chart Buckets
     const bucketMap = {};
     let orderedKeys = [];
     let chartLabels = [];
@@ -1063,18 +1249,18 @@ function dashView() {
       $('#lblTrendTitle').textContent = `Tren Bulanan Tahun ${curYear} (Month-to-Month)`;
       unitName = 'bulan';
       orderedKeys = [...EN_MONTHS];
-      orderedKeys.forEach(k => bucketMap[k] = { inCnt: 0, outCnt: 0 });
+      orderedKeys.forEach(k => bucketMap[k] = { inCnt: 0, outCnt: 0, inRows: [], outRows: [] });
       rows.forEach(x => {
         const sIso = parseIsoDate(x.sdate);
         if (sIso.startsWith(curYear)) {
-          const mIdx = Number(sIso.slice(5, 7)) - 1;
-          if (bucketMap[EN_MONTHS[mIdx]]) bucketMap[EN_MONTHS[mIdx]].inCnt += 1;
+          const mKey = EN_MONTHS[Number(sIso.slice(5, 7)) - 1];
+          if (bucketMap[mKey]) { bucketMap[mKey].inCnt += 1; bucketMap[mKey].inRows.push(x); }
         }
         if (x.status === 'CLOSED' && x.fbat) {
           const cIso = parseIsoDate(x.fbat);
           if (cIso.startsWith(curYear)) {
-            const mIdx = Number(cIso.slice(5, 7)) - 1;
-            if (bucketMap[EN_MONTHS[mIdx]]) bucketMap[EN_MONTHS[mIdx]].outCnt += 1;
+            const mKey = EN_MONTHS[Number(cIso.slice(5, 7)) - 1];
+            if (bucketMap[mKey]) { bucketMap[mKey].outCnt += 1; bucketMap[mKey].outRows.push(x); }
           }
         }
       });
@@ -1086,15 +1272,15 @@ function dashView() {
         const sIso = parseIsoDate(x.sdate);
         if (sIso.startsWith(curYear)) {
           const wk = getIsoWeekLabel(sIso);
-          if (!bucketMap[wk]) bucketMap[wk] = { inCnt: 0, outCnt: 0 };
-          bucketMap[wk].inCnt += 1;
+          if (!bucketMap[wk]) bucketMap[wk] = { inCnt: 0, outCnt: 0, inRows: [], outRows: [] };
+          bucketMap[wk].inCnt += 1; bucketMap[wk].inRows.push(x);
         }
         if (x.status === 'CLOSED' && x.fbat) {
           const cIso = parseIsoDate(x.fbat);
           if (cIso.startsWith(curYear)) {
             const wk = getIsoWeekLabel(cIso);
-            if (!bucketMap[wk]) bucketMap[wk] = { inCnt: 0, outCnt: 0 };
-            bucketMap[wk].outCnt += 1;
+            if (!bucketMap[wk]) bucketMap[wk] = { inCnt: 0, outCnt: 0, inRows: [], outRows: [] };
+            bucketMap[wk].outCnt += 1; bucketMap[wk].outRows.push(x);
           }
         }
       });
@@ -1109,16 +1295,16 @@ function dashView() {
         const iso = dt.toISOString().slice(0, 10);
         const lbl = `${DAY_NAMES[dt.getUTCDay()]} (${fmtDateEn(iso).slice(0, 6)})`;
         orderedKeys.push(lbl);
-        bucketMap[lbl] = { iso, inCnt: 0, outCnt: 0 };
+        bucketMap[lbl] = { iso, inCnt: 0, outCnt: 0, inRows: [], outRows: [] };
       }
       rows.forEach(x => {
         const sIso = parseIsoDate(x.sdate);
         const foundIn = orderedKeys.find(k => bucketMap[k].iso === sIso);
-        if (foundIn) bucketMap[foundIn].inCnt += 1;
+        if (foundIn) { bucketMap[foundIn].inCnt += 1; bucketMap[foundIn].inRows.push(x); }
         if (x.status === 'CLOSED' && x.fbat) {
           const cIso = parseIsoDate(x.fbat);
           const foundOut = orderedKeys.find(k => bucketMap[k].iso === cIso);
-          if (foundOut) bucketMap[foundOut].outCnt += 1;
+          if (foundOut) { bucketMap[foundOut].outCnt += 1; bucketMap[foundOut].outRows.push(x); }
         }
       });
       chartLabels = orderedKeys;
@@ -1129,14 +1315,14 @@ function dashView() {
       rows.forEach(x => {
         const sIso = parseIsoDate(x.sdate);
         if (sIso.startsWith(curMonth)) {
-          if (!bucketMap[sIso]) bucketMap[sIso] = { inCnt: 0, outCnt: 0 };
-          bucketMap[sIso].inCnt += 1;
+          if (!bucketMap[sIso]) bucketMap[sIso] = { inCnt: 0, outCnt: 0, inRows: [], outRows: [] };
+          bucketMap[sIso].inCnt += 1; bucketMap[sIso].inRows.push(x);
         }
         if (x.status === 'CLOSED' && x.fbat) {
           const cIso = parseIsoDate(x.fbat);
           if (cIso.startsWith(curMonth)) {
-            if (!bucketMap[cIso]) bucketMap[cIso] = { inCnt: 0, outCnt: 0 };
-            bucketMap[cIso].outCnt += 1;
+            if (!bucketMap[cIso]) bucketMap[cIso] = { inCnt: 0, outCnt: 0, inRows: [], outRows: [] };
+            bucketMap[cIso].outCnt += 1; bucketMap[cIso].outRows.push(x);
           }
         }
       });
@@ -1148,14 +1334,14 @@ function dashView() {
       rows.forEach(x => {
         const inDay = parseIsoDate(x.sdate);
         if (inDay) {
-          if (!bucketMap[inDay]) bucketMap[inDay] = { inCnt: 0, outCnt: 0 };
-          bucketMap[inDay].inCnt += 1;
+          if (!bucketMap[inDay]) bucketMap[inDay] = { inCnt: 0, outCnt: 0, inRows: [], outRows: [] };
+          bucketMap[inDay].inCnt += 1; bucketMap[inDay].inRows.push(x);
         }
         if (x.status === 'CLOSED' && x.fbat) {
           const outDay = parseIsoDate(x.fbat);
           if (outDay) {
-            if (!bucketMap[outDay]) bucketMap[outDay] = { inCnt: 0, outCnt: 0 };
-            bucketMap[outDay].outCnt += 1;
+            if (!bucketMap[outDay]) bucketMap[outDay] = { inCnt: 0, outCnt: 0, inRows: [], outRows: [] };
+            bucketMap[outDay].outCnt += 1; bucketMap[outDay].outRows.push(x);
           }
         }
       });
@@ -1165,26 +1351,35 @@ function dashView() {
 
     const activeBuckets = orderedKeys.filter(k => bucketMap[k].inCnt > 0 || bucketMap[k].outCnt > 0).length || 1;
     const avgIn = total ? (total / activeBuckets).toFixed(1) : '0';
-    const avgOut = closed ? (closed / activeBuckets).toFixed(1) : '0';
+    const avgOut = closedList.length ? (closedList.length / activeBuckets).toFixed(1) : '0';
     $('#lblDailySummary').textContent = `Rata-rata: ${avgIn} temuan/${unitName} | ${avgOut} selesai/${unitName}`;
 
-    const noScaleBarOpts = (horizontal = false, showLegend = false) => ({
+    const noScaleBarOpts = (horizontal = false, showLegend = false, onBarClick = null) => ({
       indexAxis: horizontal ? 'y' : 'x',
       responsive: true,
       maintainAspectRatio: false,
-      layout: { padding: horizontal ? { right: 28 } : { top: 22 } },
+      onHover: (evt, els) => {
+        if (evt.native && evt.native.target) {
+          evt.native.target.style.cursor = els.length ? 'pointer' : 'default';
+        }
+      },
+      onClick: (evt, els) => {
+        if (!els.length || typeof onBarClick !== 'function') return;
+        onBarClick(els[0].index, els[0].datasetIndex);
+      },
+      layout: { padding: horizontal ? { right: 30 } : { top: 22 } },
       scales: {
         x: {
           display: !horizontal,
           grid: { display: false },
           border: { display: false },
-          ticks: { font: { size: 11, weight: '600' }, color: '#334155' }
+          ticks: { font: { size: 10.5, weight: '600' }, color: '#334155' }
         },
         y: {
           display: horizontal,
           grid: { display: false },
           border: { display: false },
-          ticks: { font: { size: 11, weight: '600' }, color: '#334155' }
+          ticks: { font: { size: 10.5, weight: '600' }, color: '#334155' }
         }
       },
       plugins: {
@@ -1209,18 +1404,91 @@ function dashView() {
           { label: 'Temuan Closed', data: orderedKeys.map(k => bucketMap[k].outCnt), backgroundColor: '#16a34a', borderRadius: 4 }
         ]
       },
-      options: noScaleBarOpts(false, true)
+      options: noScaleBarOpts(false, true, (idx, dsIdx) => {
+        const key = orderedKeys[idx];
+        const b = bucketMap[key];
+        if (!b) return;
+        const list = dsIdx === 0 ? b.inRows : b.outRows;
+        const labelType = dsIdx === 0 ? 'Temuan Masuk' : 'Temuan Closed';
+        openDrillModal(`${labelType} - ${chartLabels[idx]}`, list);
+      })
+    });
+
+    // Chart Kategori & Detail Sub-Kategori
+    const groupCount = (list, key) => {
+      const m = {};
+      list.forEach(x => { const k = String(x[key] || 'LAINNYA').trim().toUpperCase(); m[k] = (m[k] || 0) + 1; });
+      return Object.fromEntries(Object.entries(m).sort((a, b) => b[1] - a[1]));
+    };
+
+    const katM = groupCount(rows, 'kat');
+    const katKeys = Object.keys(katM);
+    drawChart('kat', '#chKat', {
+      type: 'bar',
+      data: {
+        labels: katKeys,
+        datasets: [{ label: 'Findings', data: Object.values(katM), backgroundColor: '#6366f1', borderRadius: 4 }]
+      },
+      options: noScaleBarOpts(true, false, idx => {
+        const chosenKat = katKeys[idx];
+        if (!chosenKat) return;
+        selectedKatDetail = chosenKat;
+        if ($('#dKatDetail')) $('#dKatDetail').value = chosenKat;
+        renderDash();
+        openDrillModal(`Detail Kategori: ${chosenKat}`, rows.filter(x => String(x.kat || '').toUpperCase() === chosenKat));
+      })
+    });
+
+    const subSource = selectedKatDetail === 'ALL'
+      ? rows
+      : rows.filter(x => String(x.kat || '').toUpperCase() === selectedKatDetail);
+    const subM = groupCount(subSource, 'sub');
+    const subKeys = Object.keys(subM);
+    $('#lblSubChartTitle').textContent = selectedKatDetail === 'ALL'
+      ? 'Detail Checklist (Semua Kategori)'
+      : `Detail Checklist: ${selectedKatDetail}`;
+
+    drawChart('sub', '#chSub', {
+      type: 'bar',
+      data: {
+        labels: subKeys.map(s => s.length > 36 ? s.slice(0, 34) + '...' : s),
+        datasets: [{ label: 'Findings', data: Object.values(subM), backgroundColor: '#0ea5e9', borderRadius: 4 }]
+      },
+      options: noScaleBarOpts(true, false, idx => {
+        const chosenSub = subKeys[idx];
+        if (!chosenSub) return;
+        openDrillModal(
+          `Detail Checklist: ${chosenSub}`,
+          subSource.filter(x => String(x.sub || '').toUpperCase() === chosenSub)
+        );
+      })
+    });
+
+    // Chart Status, Area, Item, UIC
+    const onTimeOpenList = rows.filter(x => {
+      const dIso = parseIsoDate(x.ddate);
+      return x.status === 'OPEN' && (!dIso || dIso >= today);
     });
 
     drawChart('status', '#chStatus', {
       type: 'doughnut',
       data: {
         labels: ['OPEN (ON-TIME)', 'OVERDUE', 'CLOSED'],
-        datasets: [{ data: [Math.max(0, open - overdue), overdue, closed], backgroundColor: ['#f59e0b', '#dc2626', '#16a34a'] }]
+        datasets: [{ data: [onTimeOpenList.length, overdueList.length, closedList.length], backgroundColor: ['#f59e0b', '#dc2626', '#16a34a'] }]
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        onHover: (evt, els) => {
+          if (evt.native && evt.native.target) evt.native.target.style.cursor = els.length ? 'pointer' : 'default';
+        },
+        onClick: (evt, els) => {
+          if (!els.length) return;
+          const i = els[0].index;
+          if (i === 0) openDrillModal('Status: OPEN (ON-TIME)', onTimeOpenList);
+          else if (i === 1) openDrillModal('Status: OVERDUE', overdueList);
+          else openDrillModal('Status: CLOSED', closedList);
+        },
         plugins: {
           legend: { position: 'right' },
           datalabels: {
@@ -1233,52 +1501,132 @@ function dashView() {
       }
     });
 
-    const groupCount = key => {
-      const m = {};
-      rows.forEach(x => { const k = x[key] || 'LAINNYA'; m[k] = (m[k] || 0) + 1; });
-      return m;
-    };
-
-    const areaM = groupCount('area');
+    const areaM = groupCount(rows, 'area');
+    const areaKeys = Object.keys(areaM);
     drawChart('area', '#chArea', {
       type: 'bar',
-      data: { labels: Object.keys(areaM), datasets: [{ label: 'Findings', data: Object.values(areaM), backgroundColor: '#0d9488', borderRadius: 4 }] },
-      options: noScaleBarOpts(false, false)
+      data: { labels: areaKeys, datasets: [{ label: 'Findings', data: Object.values(areaM), backgroundColor: '#0d9488', borderRadius: 4 }] },
+      options: noScaleBarOpts(false, false, idx => {
+        const k = areaKeys[idx];
+        openDrillModal(`Area: ${k}`, rows.filter(x => String(x.area || 'LAINNYA').toUpperCase() === k));
+      })
     });
 
-    const itemM = groupCount('item');
+    const itemM = groupCount(rows, 'item');
+    const itemKeys = Object.keys(itemM);
     drawChart('item', '#chItem', {
       type: 'bar',
-      data: { labels: Object.keys(itemM), datasets: [{ label: 'Findings', data: Object.values(itemM), backgroundColor: '#f59e0b', borderRadius: 4 }] },
-      options: noScaleBarOpts(false, false)
+      data: { labels: itemKeys, datasets: [{ label: 'Findings', data: Object.values(itemM), backgroundColor: '#f59e0b', borderRadius: 4 }] },
+      options: noScaleBarOpts(false, false, idx => {
+        const k = itemKeys[idx];
+        openDrillModal(`Item Finding: ${k}`, rows.filter(x => String(x.item || 'LAINNYA').toUpperCase() === k));
+      })
     });
 
-    const uicM = groupCount('uic');
+    const uicM = groupCount(rows, 'uic');
+    const uicKeys = Object.keys(uicM);
     drawChart('uic', '#chUic', {
       type: 'bar',
-      data: { labels: Object.keys(uicM), datasets: [{ label: 'Findings', data: Object.values(uicM), backgroundColor: '#002240', borderRadius: 4 }] },
-      options: noScaleBarOpts(true, false)
+      data: { labels: uicKeys, datasets: [{ label: 'Findings', data: Object.values(uicM), backgroundColor: '#002240', borderRadius: 4 }] },
+      options: noScaleBarOpts(true, false, idx => {
+        const k = uicKeys[idx];
+        openDrillModal(`Unit (UIC): ${k}`, rows.filter(x => String(x.uic || 'LAINNYA').toUpperCase() === k));
+      })
     });
 
-    const buildRank = (items, extractor, denom, emptyMsg) => {
+    // Matriks Breakdown per Unit (Total, Open, Closed, Overdue, Repetitive, Top Kategori)
+    const unitStats = {};
+    rows.forEach(x => {
+      const u = String(x.uic || 'LAINNYA').trim().toUpperCase();
+      if (!unitStats[u]) {
+        unitStats[u] = { unit: u, all: [], open: [], closed: [], overdue: [], rep: [], kats: {} };
+      }
+      const st = unitStats[u];
+      st.all.push(x);
+      if (x.status === 'CLOSED') st.closed.push(x);
+      else st.open.push(x);
+
+      const dIso = parseIsoDate(x.ddate);
+      if (x.status === 'OPEN' && dIso && dIso < today) st.overdue.push(x);
+      if (globalRepSet.has(x.id)) st.rep.push(x);
+
+      const k = String(x.kat || 'LAINNYA').trim().toUpperCase();
+      st.kats[k] = (st.kats[k] || 0) + 1;
+    });
+
+    const unitRows = Object.values(unitStats).sort((a, b) => b.all.length - a.all.length);
+    if (!unitRows.length) {
+      $('#unitMatrixWrap').innerHTML = '<div style="font-size:12.5px;color:var(--muted);padding:8px 0">Belum ada data temuan per unit pada filter ini.</div>';
+    } else {
+      $('#unitMatrixWrap').innerHTML = `
+        <div class="tbl-wrap">
+          <table class="data-tbl" style="min-width:640px">
+            <thead>
+              <tr>
+                <th>Unit (UIC)</th>
+                <th style="text-align:center">Total</th>
+                <th style="text-align:center">Open</th>
+                <th style="text-align:center">Closed</th>
+                <th style="text-align:center">Overdue</th>
+                <th style="text-align:center">Repetitive (&le;9 Hr)</th>
+                <th>Kategori Dominan</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${unitRows.map(st => {
+                const topKat = Object.entries(st.kats).sort((a, b) => b[1] - a[1])[0];
+                const rateU = st.all.length ? Math.round((st.closed.length / st.all.length) * 100) : 0;
+                return `
+                  <tr>
+                    <td><button type="button" class="s unit-drill" data-u="${esc(st.unit)}" data-m="all" style="padding:4px 10px;font-weight:800;color:var(--navy)">${esc(st.unit)}</button></td>
+                    <td style="text-align:center"><button type="button" class="s unit-drill" data-u="${esc(st.unit)}" data-m="all" style="padding:3px 10px;font-weight:800">${st.all.length}</button></td>
+                    <td style="text-align:center"><button type="button" class="d unit-drill" data-u="${esc(st.unit)}" data-m="open" style="padding:3px 10px">${st.open.length}</button></td>
+                    <td style="text-align:center"><button type="button" class="ex unit-drill" data-u="${esc(st.unit)}" data-m="closed" style="padding:3px 10px">${st.closed.length} (${rateU}%)</button></td>
+                    <td style="text-align:center"><button type="button" class="s unit-drill" data-u="${esc(st.unit)}" data-m="overdue" style="padding:3px 10px;color:#b91c1c;font-weight:700">${st.overdue.length}</button></td>
+                    <td style="text-align:center"><button type="button" class="s unit-drill" data-u="${esc(st.unit)}" data-m="rep" style="padding:3px 10px;color:#7c3aed;font-weight:700">${st.rep.length}</button></td>
+                    <td style="font-size:12px">${topKat ? `<b>${esc(topKat[0])}</b> (${topKat[1]})` : '-'}</td>
+                  </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>`;
+
+      $('#unitMatrixWrap').querySelectorAll('.unit-drill').forEach(btn => {
+        btn.onclick = () => {
+          const st = unitStats[btn.dataset.u];
+          if (!st) return;
+          const m = btn.dataset.m;
+          const mapTitle = { all: 'Semua Temuan', open: 'Status Open', closed: 'Status Closed', overdue: 'Overdue', rep: 'Repetitive (<= 9 Hari)' };
+          openDrillModal(`Unit ${st.unit} - ${mapTitle[m]}`, st[m] || []);
+        };
+      });
+    }
+
+    // Top 3 Surveillance Inspector & Action Responder (Sisanya via Tombol)
+    const buildRank = (items, extractor, denom, emptyMsg, showAll, roleKey) => {
       const counts = {};
+      const byPerson = {};
       items.forEach(x => {
         const person = String(extractor(x) || '').trim();
         if (!person) return;
         counts[person] = (counts[person] || 0) + 1;
+        if (!byPerson[person]) byPerson[person] = [];
+        byPerson[person].push(x);
       });
       const ranked = Object.entries(counts).sort((a, b) => b[1] - a[1]);
-      if (!ranked.length) return `<div style="font-size:12.5px;color:var(--muted);padding:8px 0">${emptyMsg}</div>`;
-      return ranked.map(([name, cnt], idx) => {
+      if (!ranked.length) return { html: `<div style="font-size:12.5px;color:var(--muted);padding:8px 0">${emptyMsg}</div>`, totalPeople: 0, byPerson };
+
+      const visible = showAll ? ranked : ranked.slice(0, 3);
+      const html = visible.map(([name, cnt], idx) => {
         const pct = denom ? Math.round((cnt / denom) * 100) : 0;
         const topCls = idx === 0 ? 'top-1' : idx === 1 ? 'top-2' : idx === 2 ? 'top-3' : '';
         return `
-          <div class="rank-item">
+          <div class="rank-item rank-click" data-role="${roleKey}" data-person="${esc(name)}" title="Klik untuk melihat detail temuan">
             <div style="display:flex;align-items:center;gap:10px;min-width:0">
               <span class="rank-pos ${topCls}">#${idx + 1}</span>
               <div style="min-width:0">
                 <div style="font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(name)}</div>
-                <div style="font-size:11px;color:var(--muted)">Kontribusi ${pct}% dari total</div>
+                <div style="font-size:11px;color:var(--muted)">Kontribusi ${pct}% &bull; Klik untuk detail</div>
               </div>
             </div>
             <div style="text-align:right;flex-shrink:0">
@@ -1287,27 +1635,50 @@ function dashView() {
             </div>
           </div>`;
       }).join('');
+      return { html, totalPeople: ranked.length, byPerson };
     };
 
-    $('#rankInspector').innerHTML = buildRank(rows, x => x.cby, total, 'Belum ada data Surveillance Inspector pada periode ini.');
-    $('#rankResponder').innerHTML = buildRank(rows.filter(x => x.status === 'CLOSED'), x => x.fbby, closed, 'Belum ada data Action Responder pada periode ini.');
+    const inspRes = buildRank(rows, x => x.cby, total, 'Belum ada data Surveillance Inspector pada periode ini.', showAllInspector, 'insp');
+    $('#rankInspector').innerHTML = inspRes.html;
+    $('#btnToggleInsp').style.display = inspRes.totalPeople > 3 ? 'inline-flex' : 'none';
+    $('#btnToggleInsp').textContent = showAllInspector ? 'Tampilkan Top 3' : `Lihat Semua (${inspRes.totalPeople})`;
+
+    const respRes = buildRank(closedList, x => x.fbby, closedList.length, 'Belum ada data Action Responder pada periode ini.', showAllResponder, 'resp');
+    $('#rankResponder').innerHTML = respRes.html;
+    $('#btnToggleResp').style.display = respRes.totalPeople > 3 ? 'inline-flex' : 'none';
+    $('#btnToggleResp').textContent = showAllResponder ? 'Tampilkan Top 3' : `Lihat Semua (${respRes.totalPeople})`;
+
+    app.querySelectorAll('.rank-click').forEach(el => {
+      el.onclick = () => {
+        const person = el.dataset.person;
+        const list = el.dataset.role === 'insp' ? (inspRes.byPerson[person] || []) : (respRes.byPerson[person] || []);
+        const roleTitle = el.dataset.role === 'insp' ? 'Inspector' : 'Responder';
+        openDrillModal(`${roleTitle}: ${person}`, list);
+      };
+    });
   };
 
   renderDash();
-  $('#dPeriod').onchange = e => {
-    periodMode = e.target.value;
-    renderDash();
-  };
+  $('#dPeriod').onchange = e => { periodMode = e.target.value; renderDash(); };
+  $('#dUnitFilter').onchange = e => { selectedUnit = e.target.value; renderDash(); };
+  $('#dKatDetail').onchange = e => { selectedKatDetail = e.target.value; renderDash(); };
+  $('#btnToggleInsp').onclick = () => { showAllInspector = !showAllInspector; renderDash(); };
+  $('#btnToggleResp').onclick = () => { showAllResponder = !showAllResponder; renderDash(); };
   $('#dQuery').oninput = renderDash;
   $('#dReset').onclick = () => {
     $('#dQuery').value = '';
     periodMode = 'all';
+    selectedUnit = 'ALL';
+    selectedKatDetail = 'ALL';
     $('#dPeriod').value = 'all';
+    $('#dUnitFilter').value = 'ALL';
+    $('#dKatDetail').value = 'ALL';
     renderDash();
   };
 
   const exportDash = fmt => run(async () => {
-    const res = await api('export', { fmt });
+    const ids = lastFilteredRows.map(x => x.id);
+    const res = await api('export', { fmt, ids });
     const bin = atob(res.base64);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
