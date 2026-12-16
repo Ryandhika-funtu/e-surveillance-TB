@@ -8,6 +8,11 @@ const AREA_DEFAULTS = [
   'Hangar 3 Line 3'
 ];
 const ITEM_FINDINGS = ['System', 'Cabin', 'Structure', 'Non A/C'];
+const ROLE_LABELS = {
+  admin: 'Administrator',
+  inspector: 'Surveillance Inspector',
+  responder: 'Action Responder'
+};
 
 const ICO = {
   cam: `<svg class="ico" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>`,
@@ -69,45 +74,10 @@ async function loadAll() {
 }
 
 function hdr() {
-  $('#who').textContent = me ? `${me.n} (${me.nip}) • Div: ${me.div || '-'}` : '';
+  const roleTxt = me ? (ROLE_LABELS[me.r] || me.r) : '';
+  $('#who').textContent = me ? `${me.n} (${me.nip}) • ${roleTxt} (${me.div || '-'})` : '';
   if (!me) { $('#hb').innerHTML = ''; return; }
-  $('#hb').innerHTML = `
-    <div class="row" style="margin:0;gap:6px">
-      <button type="button" class="s" id="btnPasskey" title="Aktifkan Passkey / Biometrik">${ICO.key}<span>Passkey</span></button>
-      <button type="button" class="d" id="btnLogout">Keluar</button>
-    </div>`;
-
-  // Poin 11: Registrasi Passkey / Credential Management API
-  $('#btnPasskey').onclick = async () => {
-    try {
-      if (!window.PublicKeyCredential) throw new Error('Browser tidak mendukung Passkey');
-      const challenge = new Uint8Array(32);
-      crypto.getRandomValues(challenge);
-      const cred = await navigator.credentials.create({
-        publicKey: {
-          challenge,
-          rp: { name: 'e-Surveillance TB' },
-          user: {
-            id: new TextEncoder().encode(me.nip),
-            name: me.nip,
-            displayName: me.n
-          },
-          pubKeyCredParams: [{ alg: -7, type: 'public-key' }, { alg: -257, type: 'public-key' }],
-          authenticatorSelection: { userVerification: 'preferred' },
-          timeout: 60000
-        }
-      });
-      const credId = btoa(String.fromCharCode(...new Uint8Array(cred.rawId)));
-      await run(async () => {
-        await api('save_passkey', { credId });
-        localStorage.setItem('srv_pk_nip', me.nip);
-        localStorage.setItem('srv_pk_id', credId);
-        toast('Passkey berhasil didaftarkan di perangkat ini!');
-      });
-    } catch (e) {
-      toast('Gagal mendaftarkan Passkey: ' + e.message);
-    }
-  };
+  $('#hb').innerHTML = `<button type="button" class="d" id="btnLogout">Keluar</button>`;
 
   $('#btnLogout').onclick = () => {
     tok = null; me = null;
@@ -118,12 +88,14 @@ function hdr() {
 }
 
 function nav() {
-  $('#nav').innerHTML = me ? [
+  if (!me) { $('#nav').innerHTML = ''; return; }
+  const canInput = me.r === 'admin' || me.r === 'inspector';
+  $('#nav').innerHTML = [
     ['dash', ICO.chart, 'Dashboard'],
-    ['in', ICO.plus, 'Input Finding'],
+    ...(canInput ? [['in', ICO.plus, 'Input Finding']] : []),
     ['list', ICO.list, 'Findings & Feedback'],
     ...(me.r === 'admin' ? [['adm', ICO.admin, 'Admin']] : [])
-  ].map(([k, i, l]) => `<button class="${view === k ? 'on' : ''}" data-v="${k}">${i}<span>${l}</span></button>`).join('') : '';
+  ].map(([k, i, l]) => `<button class="${view === k ? 'on' : ''}" data-v="${k}">${i}<span>${l}</span></button>`).join('');
 }
 $('#nav').onclick = e => { const b = e.target.closest('button'); if (b) go(b.dataset.v); };
 function go(v) {
@@ -135,65 +107,115 @@ function go(v) {
 // LOGIN, PASSKEY & FORCE CHANGE PASSWORD (POIN 10 & 11)
 // ----------------------------------------------------------------------------
 function authView() {
-  const savedPkNip = localStorage.getItem('srv_pk_nip');
-  const savedPkId = localStorage.getItem('srv_pk_id');
+  let mode = 'login';
 
-  app.innerHTML = `
-    <div class="card" style="max-width:440px;margin:28px auto">
-      <h2>Masuk e-Surveillance TB</h2>
-      <form id="loginForm" autocomplete="on">
-        <label>Nopeg
-          <input id="nip" name="username" autocomplete="username" value="${esc(savedPkNip || '')}" required>
-        </label>
-        <label>Password
-          <input id="pw" name="password" type="password" autocomplete="current-password" required>
-        </label>
-        <button type="submit" class="p">Masuk</button>
-      </form>
-      ${savedPkNip && savedPkId ? `
-        <button type="button" class="s" id="btnLoginPk" style="width:100%;margin-top:10px;border-color:var(--blue)">
-          ${ICO.key}<span>Masuk Cepat dengan Passkey (${esc(savedPkNip)})</span>
-        </button>` : ''}
-    </div>`;
+  const renderAuth = () => {
+    app.innerHTML = `
+      <div class="card" style="max-width:440px;margin:28px auto">
+        <div class="row" style="margin-bottom:16px;background:var(--bg);padding:4px;border-radius:10px">
+          <button type="button" id="tabLogin" style="flex:1;${mode === 'login' ? 'background:#fff;box-shadow:var(--shadow-sm);color:var(--navy)' : 'background:transparent;color:var(--muted)'}">Masuk</button>
+          <button type="button" id="tabReg" style="flex:1;${mode === 'reg' ? 'background:#fff;box-shadow:var(--shadow-sm);color:var(--navy)' : 'background:transparent;color:var(--muted)'}">Daftar Akun</button>
+        </div>
 
-  const afterAuth = async (res) => {
-    tok = res.t; me = res.u;
-    localStorage.setItem('srv_tok', tok);
-    localStorage.setItem('srv_me', JSON.stringify(me));
-    hdr();
+        ${mode === 'login' ? `
+          <h2>Masuk e-Surveillance TB</h2>
+          <form id="loginForm" method="post" action="#login" autocomplete="on">
+            <label>NIP (Nopeg)
+              <input id="nip" name="username" autocomplete="username" placeholder="Masukkan NIP" required>
+            </label>
+            <label>Password
+              <input id="pw" name="password" type="password" autocomplete="current-password" placeholder="Masukkan Password" required>
+            </label>
+            <button type="submit" class="p">Masuk</button>
+          </form>
+        ` : `
+          <h2>Registrasi Akun Baru</h2>
+          <p style="font-size:12px;color:var(--muted);margin-top:-6px;margin-bottom:12px">
+            Akun baru memerlukan persetujuan (ACC) Admin sebelum dapat digunakan untuk masuk.
+          </p>
+          <form id="regForm" autocomplete="off">
+            <label>NIP (ID / Nopeg) <span style="color:var(--red)">*</span>
+              <input id="rNip" placeholder="Contoh: 583453" required>
+            </label>
+            <label>Nama Lengkap <span style="color:var(--red)">*</span>
+              <input id="rName" placeholder="Nama lengkap sesuai ID" required>
+            </label>
+            <label>Unit (Division) <span style="color:var(--red)">*</span>
+              <input id="rDiv" placeholder="Contoh: TBR / TBP / QUALITY" required>
+            </label>
+            <label>Role Akses <span style="color:var(--red)">*</span>
+              <select id="rRole" required>
+                <option value="">-- Pilih Role --</option>
+                <option value="inspector">Surveillance Inspector (Input Finding)</option>
+                <option value="responder">Action Responder (Jawab / Feedback Finding)</option>
+              </select>
+            </label>
+            <label>Password (Min. 8 karakter, huruf + simbol) <span style="color:var(--red)">*</span>
+              <input id="rPw" type="password" autocomplete="new-password" required>
+            </label>
+            <label>Konfirmasi Password <span style="color:var(--red)">*</span>
+              <input id="rPw2" type="password" autocomplete="new-password" required>
+            </label>
+            <button type="submit" class="p">Kirim Pendaftaran</button>
+          </form>
+        `}
+      </div>`;
 
-    // Poin 10: Jika user baru dibuat admin (password sementara), wajib ganti password
-    if (me.mustChange) {
-      forceChangePasswordView();
-      return;
-    }
-    await loadAll();
-    go('dash');
-  };
+    $('#tabLogin').onclick = () => { mode = 'login'; renderAuth(); };
+    $('#tabReg').onclick = () => { mode = 'reg'; renderAuth(); };
 
-  $('#loginForm').onsubmit = e => {
-    e.preventDefault();
-    run(async () => {
-      const res = await api('login', { nip: $('#nip').value.trim(), pw: $('#pw').value });
-      await afterAuth(res);
-    });
-  };
+    if (mode === 'login') {
+      $('#loginForm').onsubmit = e => {
+        e.preventDefault();
+        const nipVal = $('#nip').value.trim().toUpperCase();
+        const pwVal = $('#pw').value;
+        run(async () => {
+          const res = await api('login', { nip: nipVal, pw: pwVal });
 
-  if ($('#btnLoginPk')) {
-    $('#btnLoginPk').onclick = async () => {
-      try {
-        const challenge = new Uint8Array(32);
-        crypto.getRandomValues(challenge);
-        await navigator.credentials.get({ publicKey: { challenge, userVerification: 'preferred' } });
-        await run(async () => {
-          const res = await api('passkey_login', { nip: savedPkNip, credId: savedPkId });
-          await afterAuth(res);
+          // Poin 1: Trigger prompt native browser "Simpan Password / Passkey" otomatis
+          try {
+            if (window.PasswordCredential) {
+              const cred = new PasswordCredential({
+                id: nipVal,
+                name: res.u.n,
+                password: pwVal
+              });
+              await navigator.credentials.store(cred);
+            }
+          } catch (err) {}
+
+          tok = res.t; me = res.u;
+          localStorage.setItem('srv_tok', tok);
+          localStorage.setItem('srv_me', JSON.stringify(me));
+          hdr();
+          if (me.mustChange) { forceChangePasswordView(); return; }
+          await loadAll();
+          go('dash');
         });
-      } catch (e) {
-        toast('Verifikasi Passkey dibatalkan');
-      }
-    };
-  }
+      };
+    } else {
+      $('#rNip').oninput = e => e.target.value = e.target.value.replace(/\s+/g, '').toUpperCase();
+      $('#rDiv').oninput = e => e.target.value = e.target.value.replace(/\s+/g, '').toUpperCase();
+      $('#regForm').onsubmit = e => {
+        e.preventDefault();
+        run(async () => {
+          if ($('#rPw').value !== $('#rPw2').value) throw new Error('Konfirmasi password tidak cocok');
+          await api('register', {
+            nip: $('#rNip').value,
+            n: $('#rName').value,
+            div: $('#rDiv').value,
+            r: $('#rRole').value,
+            pw: $('#rPw').value
+          });
+          toast('Pendaftaran berhasil dikirim! Menunggu ACC Admin.');
+          mode = 'login';
+          renderAuth();
+        });
+      };
+    }
+  };
+
+  renderAuth();
 }
 
 function forceChangePasswordView() {
@@ -255,11 +277,12 @@ function compressImage(file) {
 function inputView() {
   photoData = '';
   selectedSubItem = '';
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const todayIso = now.toISOString().slice(0, 10);
+  const dueIso = new Date(now.getTime() + 86400000).toISOString().slice(0, 10);
   const katKeys = Object.keys(state.katMap);
 
   app.innerHTML = `
-    <!-- Poin 7: Foto di awal sebelum penginputan data -->
     <div class="card">
       <h4><span>1. Foto Temuan (Wajib di Awal)</span></h4>
       <input type="file" id="inpCam" accept="image/*" capture="environment" hidden>
@@ -269,13 +292,16 @@ function inputView() {
 
     <div class="card">
       <h4><span>2. Lokasi, Pesawat &amp; Jadwal</span></h4>
-      <label>Tanggal Surveillance (Due Date otomatis H+1)
-        <input id="f_sdate" type="date" value="${todayIso}">
-        <small id="duePreview" style="color:var(--blue);font-weight:700;display:block;margin-top:4px"></small>
-      </label>
+      <div class="row">
+        <label style="flex:1;margin-bottom:0">Tanggal Surveillance (Terkunci)
+          <input id="f_sdate" type="date" value="${todayIso}" readonly>
+        </label>
+        <label style="flex:1;margin-bottom:0">Due Date Otomatis (H+1)
+          <input id="f_ddate" type="date" value="${dueIso}" readonly>
+        </label>
+      </div>
 
-      <!-- Poin 3: Area default & Detail Area bisa diketik -->
-      <label>Area <span style="color:var(--red)">*</span>
+      <label style="margin-top:12px">Area <span style="color:var(--red)">*</span>
         <select id="f_area">
           ${AREA_DEFAULTS.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('')}
         </select>
@@ -284,12 +310,10 @@ function inputView() {
         <input id="f_darea" type="text" placeholder="Contoh: ZONE 200 / STATION 1450 / CABIN FWD">
       </label>
 
-      <!-- Poin 2: Maksimal karakter A/C Reg sepanjang 9 karakter -->
       <label>A/C Reg (Maks. 9 Karakter) <span style="color:var(--red)">*</span>
         <input id="f_ac" type="text" maxlength="9" placeholder="Contoh: PK-GIA / ER-JAI" style="text-transform:uppercase">
       </label>
 
-      <!-- Poin 6: Item Finding default System, Cabin, Structure, Non A/C -->
       <label>Item Finding <span style="color:var(--red)">*</span>
         <select id="f_item">
           ${ITEM_FINDINGS.map(it => `<option value="${esc(it)}">${esc(it)}</option>`).join('')}
@@ -297,10 +321,9 @@ function inputView() {
       </label>
     </div>
 
-    <!-- Poin 1: Dropdown Berantai dari Sheet (Unique Kolom A -> Tabel View Kolom B dengan Warna Berbeda) -->
     <div class="card">
-      <h4><span>3. Kategori &amp; Checklist (Dropdown Berantai)</span></h4>
-      <label>Pilih Kategori (Kolom A) <span style="color:var(--red)">*</span>
+      <h4><span>3. Kategori &amp; Checklist</span></h4>
+      <label>Pilih Kategori <span style="color:var(--red)">*</span>
         <select id="f_kat">
           <option value="">-- Pilih Kategori --</option>
           ${katKeys.map((k, idx) => `<option value="${esc(k)}" data-idx="${idx}">${esc(k)}</option>`).join('')}
@@ -309,9 +332,8 @@ function inputView() {
       <div id="katTableContainer"></div>
     </div>
 
-    <!-- Poin 4: UIC & Division Dropdown + tombol tambah (+) tanpa duplikasi & spasi -->
     <div class="card">
-      <h4><span>4. Detail Temuan, UIC &amp; Division</span></h4>
+      <h4><span>4. Detail Temuan &amp; UIC</span></h4>
       <label>Deskripsi Temuan
         <textarea id="f_desc" rows="3" placeholder="Jelaskan kondisi temuan di lapangan..."></textarea>
       </label>
@@ -326,17 +348,7 @@ function inputView() {
         </div>
       </label>
 
-      <label>Division (Bidang) <span style="color:var(--red)">*</span>
-        <div class="row" style="margin-bottom:0">
-          <select id="f_div">
-            <option value="">-- Pilih Division --</option>
-            ${state.divs.map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join('')}
-          </select>
-          <button type="button" class="s" id="addDivBtn" title="Tambah Division Baru">${ICO.plus}</button>
-        </div>
-      </label>
-
-      <button type="button" class="p" id="btnSaveFinding" style="margin-top:12px">Simpan Surveillance Finding</button>
+      <button type="button" class="p" id="btnSaveFinding" style="margin-top:14px">Simpan Surveillance Finding</button>
     </div>`;
 
   // Render Foto Widget
@@ -367,23 +379,11 @@ function inputView() {
   $('#inpCam').onchange = onFile;
   $('#inpGal').onchange = onFile;
 
-  // Poin 5: Preview Due Date H+1
-  const updateDuePreview = () => {
-    const val = $('#f_sdate').value;
-    if (!val) return;
-    const d = new Date(val);
-    d.setDate(d.getDate() + 1);
-    $('#duePreview').textContent = 'Target Due Date (H+1): ' + d.toISOString().slice(0, 10);
-  };
-  updateDuePreview();
-  $('#f_sdate').onchange = updateDuePreview;
-
-  // Poin 2: Enforcement A/C Reg maks 9 karakter tanpa spasi
   $('#f_ac').oninput = e => {
     e.target.value = e.target.value.replace(/\s+/g, '').toUpperCase().slice(0, 9);
   };
 
-  // Poin 1: Event Dropdown Berantai & Warna Tabel per Unique Kolom A
+  // Poin 3: Nomor tidak double & bisa di-unselect saat baris yang sama diklik ulang
   $('#f_kat').onchange = e => {
     const katVal = e.target.value;
     const idx = katKeys.indexOf(katVal);
@@ -397,16 +397,16 @@ function inputView() {
     const rows = state.katMap[katVal];
     box.innerHTML = `
       <div style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:4px">
-        Klik salah satu item checklist (${esc(katVal)}) pada tabel di bawah:
+        Klik item checklist untuk memilih (klik ulang untuk membatalkan):
       </div>
       <div class="kat-tbl-wrap ${themeCls}">
         <table class="kat-tbl">
-          <thead><tr><th style="width:40px">No</th><th>Item Checklist (${esc(katVal)})</th></tr></thead>
+          <thead><tr><th style="width:44px">No</th><th>Item Checklist (${esc(katVal)})</th></tr></thead>
           <tbody>
-            ${rows.map((itemB, i) => `
-              <tr data-sub="${esc(itemB)}">
+            ${rows.map((itemText, i) => `
+              <tr data-sub="${esc(itemText)}">
                 <td>${i + 1}</td>
-                <td>${esc(itemB)}</td>
+                <td>${esc(itemText)}</td>
               </tr>`).join('')}
           </tbody>
         </table>
@@ -414,21 +414,26 @@ function inputView() {
 
     box.querySelectorAll('tbody tr').forEach(tr => {
       tr.onclick = () => {
+        const alreadySelected = tr.classList.contains('sel-sub');
         box.querySelectorAll('tbody tr').forEach(r => r.classList.remove('sel-sub'));
-        tr.classList.add('sel-sub');
-        selectedSubItem = tr.dataset.sub;
-        toast('Checklist terpilih: ' + selectedSubItem);
+        if (alreadySelected) {
+          selectedSubItem = '';
+          toast('Pilihan checklist dibatalkan');
+        } else {
+          tr.classList.add('sel-sub');
+          selectedSubItem = tr.dataset.sub;
+          toast('Checklist terpilih');
+        }
       };
     });
   };
 
-  // Poin 4: Tambah UIC / Division tanpa spasi & tanpa duplikasi
-  const promptAddMaster = (type, label, selectEl) => {
+  $('#addUicBtn').onclick = () => {
     const ov = document.createElement('div');
     ov.id = 'subMd';
     ov.innerHTML = `
       <div class="sub-box">
-        <h3>Tambah ${label} Baru</h3>
+        <h3>Tambah UIC Baru</h3>
         <p style="font-size:12px;color:var(--muted)">Spasi akan dihapus otomatis dan dicegah dari duplikasi.</p>
         <input id="newMasterInp" placeholder="Contoh: TBR / TBP / QUALITY" autocomplete="off">
         <div class="row" style="margin-top:12px">
@@ -441,28 +446,21 @@ function inputView() {
     $('#cancelM').onclick = () => ov.remove();
     $('#saveM').onclick = () => run(async () => {
       const clean = $('#newMasterInp').value.replace(/\s+/g, '').toUpperCase();
-      if (!clean) throw new Error(label + ' wajib diisi');
-      const updatedList = await api('add_master', { type, val: clean });
-      if (type === 'uic') state.uics = updatedList;
-      else state.divs = updatedList;
-
-      selectEl.innerHTML = `<option value="">-- Pilih ${label} --</option>` +
+      if (!clean) throw new Error('UIC wajib diisi');
+      const updatedList = await api('add_master', { type: 'uic', val: clean });
+      state.uics = updatedList;
+      $('#f_uic').innerHTML = `<option value="">-- Pilih UIC --</option>` +
         updatedList.map(x => `<option value="${esc(x)}" ${x === clean ? 'selected' : ''}>${esc(x)}</option>`).join('');
       ov.remove();
-      toast(`${label} "${clean}" tersimpan`);
+      toast(`UIC "${clean}" tersimpan`);
     });
   };
 
-  $('#addUicBtn').onclick = () => promptAddMaster('uic', 'UIC', $('#f_uic'));
-  $('#addDivBtn').onclick = () => promptAddMaster('div', 'Division', $('#f_div'));
-
-  // Simpan Finding
   $('#btnSaveFinding').onclick = () => run(async () => {
     if (!photoData) throw new Error('Foto finding wajib diambil/diupload di bagian awal');
     if (!$('#f_kat').value || !selectedSubItem) throw new Error('Pilih Kategori dan klik item checklist pada tabel');
     const res = await api('save_finding', {
       photo: photoData,
-      sdate: $('#f_sdate').value,
       area: $('#f_area').value,
       darea: $('#f_darea').value,
       ac: $('#f_ac').value,
@@ -470,14 +468,12 @@ function inputView() {
       kat: $('#f_kat').value,
       sub: selectedSubItem,
       desc: $('#f_desc').value,
-      uic: $('#f_uic').value,
-      div: $('#f_div').value
+      uic: $('#f_uic').value
     });
     await loadAll();
     toast(`Finding ${res.id} tersimpan (Due Date: ${res.ddate})`);
     go('list');
   });
-}
 
 // ----------------------------------------------------------------------------
 // LIST FINDINGS & MULTI-SELECT BATCH FEEDBACK (POIN 8 & 13)
@@ -496,9 +492,10 @@ function listView() {
         </select>
       </div>
       <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:0">
-        <button type="button" class="p" id="btnBatchFb" disabled style="width:auto">
-          ${ICO.check}<span id="lblBatchFb">Jawab Feedback Terpilih (0)</span>
-        </button>
+        ${(me.r === 'admin' || me.r === 'responder') ? `
+          <button type="button" class="p" id="btnBatchFb" disabled style="width:auto">
+            ${ICO.check}<span id="lblBatchFb">Jawab Feedback Terpilih (0)</span>
+          </button>` : '<div></div>'}
         <div class="row" style="margin:0">
           <button type="button" class="ex" id="expXlsx">${ICO.dl}<span>Excel</span></button>
           <button type="button" class="s" id="expPdf">${ICO.dl}<span>PDF</span></button>
@@ -519,7 +516,7 @@ function listView() {
       <div class="item ${f.status === 'CLOSED' ? 'closed' : ''}">
         <div class="row" style="justify-content:space-between;align-items:center">
           <label style="display:inline-flex;align-items:center;gap:8px;margin:0;cursor:pointer">
-            ${f.status === 'OPEN' ? `<input type="checkbox" class="sel-f" data-id="${esc(f.id)}" ${selectedIds.has(f.id) ? 'checked' : ''} style="width:18px;height:18px;margin:0">` : ''}
+            ${(f.status === 'OPEN' && (me.r === 'admin' || me.r === 'responder')) ? `<input type="checkbox" class="sel-f" data-id="${esc(f.id)}" ${selectedIds.has(f.id) ? 'checked' : ''} style="width:18px;height:18px;margin:0">` : ''}
             <b>${esc(f.id)}</b> &bull; <span style="color:var(--blue)">${esc(f.ac || '-')}</span>
           </label>
           <span class="badge ${f.status === 'CLOSED' ? 'ok' : ''}">${esc(f.status)}</span>
@@ -530,7 +527,7 @@ function listView() {
         <div style="font-weight:600;margin-bottom:4px">${esc(f.kat)} &rarr; ${esc(f.sub)}</div>
         <div style="font-size:13px;margin-bottom:8px">${esc(f.desc || '-')}</div>
         <div style="font-size:12px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px">
-          <span>UIC: <b>${esc(f.uic)}</b> | Div: <b>${esc(f.div)}</b></span>
+          <span>UIC: <b>${esc(f.uic)}</b>${f.div ? ` | Feedback Div: <b>${esc(f.div)}</b>` : ''}</span>
           ${f.photo ? `<a href="${esc(f.photo)}" target="_blank">Lihat Foto Finding</a>` : ''}
         </div>
         ${f.status === 'CLOSED' ? `
@@ -555,8 +552,8 @@ function listView() {
   $('#qSearch').oninput = renderList;
   $('#fStatus').onchange = renderList;
 
-  // Modal Batch Feedback (Poin 8: Division auto-fill dari profil user, namun bisa diubah manual)
-  $('#btnBatchFb').onclick = () => {
+  // Modal Batch Feedback (Division auto-fill dari profil user, namun bisa diubah manual)
+  if ($('#btnBatchFb')) $('#btnBatchFb').onclick = () => {
     const ids = Array.from(selectedIds);
     let fbPhoto = '';
     const ov = document.createElement('div');
@@ -712,12 +709,12 @@ function adminView() {
     const users = await api('users');
     app.innerHTML = `
       <div class="card">
-        <h3>Tambah User Baru (Admin)</h3>
+        <h3>Tambah Akun Pengguna Baru</h3>
         <p style="font-size:12px;color:var(--muted)">
-          Admin hanya mendefinisikan Nopeg, Nama, Division, dan Password sementara. User akan otomatis diminta mengganti password saat pertama kali login.
+          Admin mendefinisikan NIP, Nama, Unit/Division, Role, dan Password sementara. Pengguna wajib mengganti password saat pertama kali masuk.
         </p>
         <div class="row">
-          <input id="admNip" placeholder="Nopeg (tanpa spasi)">
+          <input id="admNip" placeholder="NIP (tanpa spasi)">
           <input id="admName" placeholder="Nama Lengkap">
         </div>
         <div class="row">
@@ -725,25 +722,34 @@ function adminView() {
           <input id="admTempPw" placeholder="Password Sementara">
         </div>
         <div class="row">
-          <select id="admRole">
-            <option value="user">User Biasa</option>
-            <option value="admin">Admin</option>
+          <select id="admRole" style="flex:1">
+            <option value="inspector">Surveillance Inspector (Input Finding)</option>
+            <option value="responder">Action Responder (Jawab / Feedback)</option>
+            <option value="admin">Administrator</option>
           </select>
-          <button type="button" class="p" id="btnAddUser">Buat Akun User</button>
+          <button type="button" class="p" id="btnAddUser" style="flex:1">Buat Akun</button>
         </div>
       </div>
 
       <div class="card">
-        <h3>Daftar Pengguna (${users.length})</h3>
+        <h3>Daftar Pengguna &amp; Persetujuan Akun (${users.length})</h3>
         ${users.map(u => `
-          <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--border)">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--border)">
             <div>
-              <b>${esc(u.n)}</b> (${esc(u.nip)}) &bull; Div: <b>${esc(u.div || '-')}</b>
+              <b>${esc(u.n)}</b> (${esc(u.nip)}) &bull; Unit/Div: <b>${esc(u.div || '-')}</b>
               <small style="display:block;color:var(--muted)">
-                Role: ${esc(u.r.toUpperCase())} ${u.mustChange ? '• <span style="color:#b45309;font-weight:700">Menunggu Ganti Password</span>' : ''}
+                Role: <b>${esc(ROLE_LABELS[u.r] || u.r)}</b>
+                ${u.st === 'pending' ? ' &bull; <span style="color:#d97706;font-weight:700">Menunggu ACC Admin</span>' : ''}
+                ${u.mustChange ? ' &bull; <span style="color:#00529B;font-weight:700">Wajib Ganti Password</span>' : ''}
               </small>
             </div>
-            <button type="button" class="d" data-del="${esc(u.nip)}">Hapus</button>
+            <div class="row" style="margin:0;gap:6px">
+              ${u.st === 'pending' ? `
+                <button type="button" class="ex" data-acc="${esc(u.nip)}" title="Setujui (ACC) Akun Ini" style="background:var(--green-soft);color:var(--green-text);border-color:#86efac">
+                  ${ICO.check}<span>ACC</span>
+                </button>` : ''}
+              <button type="button" class="d" data-del="${esc(u.nip)}">Hapus</button>
+            </div>
           </div>`).join('')}
       </div>`;
 
@@ -758,14 +764,22 @@ function adminView() {
         pw: $('#admTempPw').value,
         r: $('#admRole').value
       });
-      toast('Akun user berhasil dibuat');
+      toast('Akun pengguna berhasil dibuat');
       adminView();
+    });
+
+    app.querySelectorAll('button[data-acc]').forEach(btn => {
+      btn.onclick = () => run(async () => {
+        await api('approve_user', { nip: btn.dataset.acc });
+        toast('Akun disetujui (ACC) dan siap digunakan');
+        adminView();
+      });
     });
 
     app.querySelectorAll('button[data-del]').forEach(btn => {
       btn.onclick = () => run(async () => {
         await api('del_user', { nip: btn.dataset.del });
-        toast('User dihapus');
+        toast('Pengguna dihapus');
         adminView();
       });
     });
