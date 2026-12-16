@@ -806,10 +806,6 @@ function listView() {
     $('#btnBatchFb').onclick = () => openFeedbackModal(Array.from(selectedIds));
   }
 
-  if ($('#btnBatchFb')) {
-    $('#btnBatchFb').onclick = () => openFeedbackModal(Array.from(selectedIds));
-  }
-
   const doExport = fmt => run(async () => {
     const res = await api('export', { fmt });
     const bin = atob(res.base64);
