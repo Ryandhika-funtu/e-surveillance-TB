@@ -6,6 +6,7 @@ const AREA_DEFAULTS = [
   'HANGAR 3 LINE 1',
   'HANGAR 3 LINE 2',
   'HANGAR 3 LINE 3'
+  
 ];
 const ITEM_FINDINGS = ['SYSTEM', 'CABIN', 'STRUCTURE', 'NON A/C'];
 const ROLE_LABELS = {
