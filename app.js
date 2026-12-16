@@ -399,15 +399,21 @@ function authModal(noticeMsg = '', onSuccess = null) {
       let nipTaken = false;
       let lastCheckedNip = '';
 
+      const setRegFieldsDisabled = disabled => {
+        ['#rName', '#rDiv', '#rRole', '#rPw', '#rPw2', '#btnRegSubmit'].forEach(sel => {
+          const el = $(sel);
+          if (el) el.disabled = Boolean(disabled);
+        });
+      };
+
       const verifyNipLive = async () => {
         const val = $('#rNip').value.replace(/\s+/g, '').toUpperCase();
         const stEl = $('#rNipStatus');
-        const subBtn = $('#btnRegSubmit');
         if (!val || val.length < 4) {
           nipTaken = false;
           lastCheckedNip = '';
           if (stEl) stEl.textContent = '';
-          if (subBtn) subBtn.disabled = false;
+          setRegFieldsDisabled(false);
           return;
         }
         if (val === lastCheckedNip) return;
@@ -427,28 +433,30 @@ function authModal(noticeMsg = '', onSuccess = null) {
                 ? `NIP ${val} sudah terdaftar dan sedang menunggu ACC Admin.`
                 : `NIP ${val} sudah terdaftar! Silakan langsung login di tab Masuk.`;
             }
-            if (subBtn) subBtn.disabled = true;
+            setRegFieldsDisabled(true);
           } else {
             nipTaken = false;
             if (stEl) {
               stEl.style.color = 'var(--green)';
               stEl.textContent = `NIP ${val} tersedia.`;
             }
-            if (subBtn) subBtn.disabled = false;
+            setRegFieldsDisabled(false);
           }
         } catch (err) {
           nipTaken = false;
           if (stEl) stEl.textContent = '';
-          if (subBtn) subBtn.disabled = false;
+          setRegFieldsDisabled(false);
         }
       };
 
       $('#rNip').oninput = e => {
         e.target.value = e.target.value.replace(/\s+/g, '').toUpperCase();
         nipTaken = false;
+        setRegFieldsDisabled(false);
         clearTimeout(nipCheckTimer);
         nipCheckTimer = setTimeout(verifyNipLive, 450);
       };
+
       $('#rNip').onblur = verifyNipLive;
       $('#rDiv').oninput = e => e.target.value = e.target.value.replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
       $('#regForm').onsubmit = e => {
