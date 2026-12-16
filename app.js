@@ -140,7 +140,7 @@ function authView() {
             <label>Nama Lengkap <span style="color:var(--red)">*</span>
               <input id="rName" placeholder="Nama lengkap sesuai ID" required>
             </label>
-            <label>Unit (Division) <span style="color:var(--red)">*</span>
+            <label>Unit (Division, contoh: TBS, TBH tanpa Angka) <span style="color:var(--red)">*</span>
               <input id="rDiv" placeholder="Contoh: TBR / TBP / QUALITY" required>
             </label>
             <label>Role Akses <span style="color:var(--red)">*</span>
