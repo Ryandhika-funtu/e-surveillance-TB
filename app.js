@@ -25,6 +25,7 @@ const ICO = {
   dl: `<svg class="ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
   excel: `<svg class="ico ico-lg" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 13l6 6"/><path d="M15 13l-6 6"/></svg>`,
   pdf: `<svg class="ico ico-lg" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M8 16v-4h2a1.5 1.5 0 0 1 0 3H8"/><path d="M14 16v-4h1.5a1.5 1.5 0 0 1 0 3H14"/></svg>`,
+  search: `<svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`,
   tbl: `<svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="9" x2="9" y2="21"/></svg>`,
   card: `<svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/></svg>`,
   edit: `<svg class="ico" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>`,
@@ -879,40 +880,49 @@ function listView() {
   ])).sort();
 
   app.innerHTML = `
-    <div class="card">
-      <div class="search-bar">
-        <input id="qSearch" placeholder="CARI ID, TANGGAL, A/C REG, AREA, DETAIL AREA, KATEGORI, ATAU NAMA...">
-        <select id="fStatusList" aria-label="Filter Status">
-          <option value="ALL">STATUS: SEMUA</option>
-          <option value="OPEN">STATUS: OPEN</option>
-          <option value="CLOSED">STATUS: CLOSED</option>
-        </select>
-        <select id="fUicList" aria-label="Filter UIC">
-          <option value="ALL">UIC: SEMUA UNIT</option>
-          ${allUics.map(u => `<option value="${esc(u)}">UIC: ${esc(u)}</option>`).join('')}
-        </select>
-        <button type="button" class="s" id="btnResetList">Reset</button>
-      </div>
-
-      <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:0">
-        <div class="row" style="margin:0;align-items:center">
-          ${canRespond ? `
-            <button type="button" class="p" id="btnBatchFb" disabled style="width:auto">
-              ${ICO.check}<span id="lblBatchFb">Jawab Massal (0)</span>
-            </button>` : ''}
-          <span id="lblCountList" style="font-size:12px;font-weight:700;color:var(--muted)"></span>
-        </div>
-        <div class="row" style="margin:0;align-items:center">
-          <div class="view-switch" role="group" aria-label="Mode Tampilan">
-            <button type="button" id="swTable" class="${viewMode === 'table' ? 'active' : ''}">${ICO.tbl}<span>Tabel</span></button>
-            <button type="button" id="swCard" class="${viewMode === 'card' ? 'active' : ''}">${ICO.card}<span>Card</span></button>
+    <div class="card" style="padding:14px">
+      <div class="ff-toolbar">
+        <div class="ff-search-row">
+          <div class="ff-search-box">
+            ${ICO.search}
+            <input id="qSearch" placeholder="Cari ID, A/C Reg, area, item, UIC..." autocomplete="off">
           </div>
-          <button type="button" class="btn-sq xlsx" id="expXlsx" title="Export Excel">${ICO.excel}</button>
-          <button type="button" class="btn-sq pdf" id="expPdf" title="Export PDF">${ICO.pdf}</button>
+          <button type="button" class="s ff-reset-btn" id="btnResetList" title="Reset semua filter">Reset</button>
+        </div>
+
+        <div class="ff-filter-row">
+          <select id="fStatusList" aria-label="Filter Status">
+            <option value="ALL">Status: Semua</option>
+            <option value="OPEN">Status: Open</option>
+            <option value="CLOSED">Status: Closed</option>
+          </select>
+          <select id="fUicList" aria-label="Filter UIC">
+            <option value="ALL">UIC: Semua Unit</option>
+            ${allUics.map(u => `<option value="${esc(u)}">UIC: ${esc(u)}</option>`).join('')}
+          </select>
+        </div>
+
+        <div class="ff-action-bar">
+          <div class="ff-action-left">
+            ${canRespond ? `
+              <button type="button" class="p" id="btnBatchFb" disabled style="width:auto;padding:7px 12px;font-size:12.5px">
+                ${ICO.check}<span id="lblBatchFb">Jawab Massal (0)</span>
+              </button>` : ''}
+            <span id="lblCountList" class="ff-count-badge"></span>
+          </div>
+          <div class="ff-action-right">
+            <div class="view-switch" role="group" aria-label="Mode Tampilan">
+              <button type="button" id="swTable" class="${viewMode === 'table' ? 'active' : ''}">${ICO.tbl}<span>Tabel</span></button>
+              <button type="button" id="swCard" class="${viewMode === 'card' ? 'active' : ''}">${ICO.card}<span>Card</span></button>
+            </div>
+            <button type="button" class="btn-sq xlsx" id="expXlsx" title="Export Excel">${ICO.excel}</button>
+            <button type="button" class="btn-sq pdf" id="expPdf" title="Export PDF">${ICO.pdf}</button>
+          </div>
         </div>
       </div>
     </div>
     <div id="findingList"></div>`;
+
 
   const syncBatchBtn = () => {
     if ($('#btnBatchFb')) {
@@ -2263,19 +2273,22 @@ function adminView() {
             </button>
           </div>
 
-          <div style="display:grid;grid-template-columns:1.15fr 1fr;gap:10px;background:#F8FAFC;border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:12px">
-            <label style="margin-bottom:0">Role Akses (Berlaku untuk Semua) <span style="color:var(--red)">*</span>
-              <select id="admRole">
-                <option value="inspector">SURVEILLANCE INSPECTOR (INPUT FINDING)</option>
-                <option value="responder">ACTION RESPONDER (TINDAK LANJUT)</option>
+          <div class="bu-shared-grid">
+            <label style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between">
+              <span>Role Akses <small style="font-weight:500;color:var(--muted)">(Semua User)</small> <span style="color:var(--red)">*</span></span>
+              <select id="admRole" style="height:40px;margin-top:6px">
+                <option value="inspector">SURVEILLANCE INSPECTOR</option>
+                <option value="responder">ACTION RESPONDER</option>
                 <option value="admin">ADMINISTRATOR</option>
               </select>
             </label>
 
-            <label style="margin-bottom:0">Password Sementara (Berlaku untuk Semua) <span style="color:var(--red)">*</span>
-              <input id="admTempPw" class="no-upper" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Min. 6 karakter" autocomplete="off">
+            <label style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between">
+              <span>Password Sementara <small style="font-weight:500;color:var(--muted)">(Semua User)</small> <span style="color:var(--red)">*</span></span>
+              <input id="admTempPw" class="no-upper" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Min. 6 karakter" autocomplete="off" style="height:40px;margin-top:6px">
             </label>
           </div>
+
 
           <div style="display:grid;grid-template-columns:115px 1fr 82px 34px;gap:8px;padding:0 4px 6px;font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase">
             <div>NIP <span style="color:var(--red)">*</span></div>
