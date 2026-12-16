@@ -49,7 +49,11 @@ async function api(a, d = {}) {
         .apiCall({ a, t: tok, d });
     });
   }
-  const r = await fetch(API, { method: 'POST', body: JSON.stringify({ a, t: tok, d }) });
+  const r = await fetch(API, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ a, t: tok, d })
+  });
   const j = await r.json();
   if (!j.ok) throw new Error(j.e);
   return j.d;
