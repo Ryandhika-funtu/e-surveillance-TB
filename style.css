@@ -104,19 +104,119 @@ button.ex{background:var(--accent-soft);color:#0F766E;border-color:#99F6E4}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;margin-bottom:10px}
 .row>input,.row>select{margin-top:0;flex:1;min-width:130px}
 
-/* Unified Single Search Bar & Date Pair */
+/* Fix Checkbox Appearance (agar centang tampil jelas) */
+input[type="checkbox"].sel-f{
+  -webkit-appearance:checkbox;
+  appearance:checkbox;
+  width:18px;
+  height:18px;
+  margin:0;
+  accent-color:var(--blue);
+  cursor:pointer;
+}
+
+/* Square Export Icon Buttons (Excel & PDF) */
+.btn-sq{
+  width:40px;
+  height:40px;
+  padding:0;
+  border-radius:10px;
+  flex-shrink:0;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+}
+.btn-sq.xlsx{
+  background:#DCFCE7;
+  color:#15803D;
+  border:1px solid #86EFAC;
+}
+.btn-sq.xlsx:hover:not(:disabled){background:#BBF7D0}
+.btn-sq.pdf{
+  background:#FEE2E2;
+  color:#B91C1C;
+  border:1px solid #FCA5A5;
+}
+.btn-sq.pdf:hover:not(:disabled){background:#FECACA}
+
+/* View Switcher (Table / Card Segmented Control) */
+.view-switch{
+  display:inline-flex;
+  background:#F1F5F9;
+  border:1px solid var(--border-strong);
+  border-radius:10px;
+  padding:3px;
+  gap:3px;
+  height:40px;
+  align-items:center;
+}
+.view-switch button{
+  height:32px;
+  padding:0 11px;
+  border-radius:7px;
+  font-size:12px;
+  font-weight:700;
+  background:transparent;
+  color:var(--muted);
+  border:0;
+}
+.view-switch button.active{
+  background:#FFFFFF;
+  color:var(--navy);
+  box-shadow:var(--shadow-sm);
+}
+
+/* Photo Action Pill Buttons */
+.photo-pill-btn{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:5px 10px;
+  border-radius:8px;
+  font-size:11.5px;
+  font-weight:700;
+  text-decoration:none;
+  border:1px solid transparent;
+  transition:all .15s;
+}
+.photo-pill-btn.temuan{
+  background:var(--blue-soft);
+  color:var(--blue);
+  border-color:#BFDBFE;
+}
+.photo-pill-btn.temuan:hover{background:#DBEAFE}
+.photo-pill-btn.perbaikan{
+  background:var(--green-soft);
+  color:var(--green-text);
+  border-color:#BBF7D0;
+}
+.photo-pill-btn.perbaikan:hover{background:#BBF7D0}
+
+/* Unified Single Search Bar & Filter Bar */
 .search-bar{
   display:flex;
+  flex-wrap:wrap;
   gap:8px;
   align-items:center;
   margin-bottom:10px;
 }
 .search-bar input{
   margin-top:0;
-  flex:1;
+  flex:1 1 220px;
   min-width:0;
   height:40px;
   padding:8px 12px;
+}
+.search-bar select{
+  margin-top:0;
+  flex:0 1 170px;
+  min-width:130px;
+  height:40px;
+  padding:8px 30px 8px 10px;
+  font-size:12px;
+  font-weight:700;
+  color:var(--navy);
+  background-color:#F8FAFC;
 }
 .search-bar button{
   height:40px;
@@ -149,14 +249,15 @@ button.ex{background:var(--accent-soft);color:#0F766E;border-color:#99F6E4}
   color:var(--blue);
 }
 
-/* Period Dropdown & Search Bar on Dashboard */
+/* Period & Unit Filter Bar on Dashboard (1 Row Bagi 2) */
 .dash-filter-bar{
-  display:flex;
-  flex-direction:column;
-  gap:8px;
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:10px;
 }
 .dash-filter-bar select{
   margin-top:0;
+  width:100%;
   height:40px;
   padding:8px 32px 8px 12px;
   font-size:12.5px;
@@ -164,16 +265,7 @@ button.ex{background:var(--accent-soft);color:#0F766E;border-color:#99F6E4}
   color:var(--navy);
   background-color:#F8FAFC;
 }
-@media (min-width: 768px) {
-  .dash-filter-bar{
-    flex-direction:row;
-    align-items:center;
-  }
-  .dash-filter-bar select{
-    width:270px;
-    flex-shrink:0;
-  }
-}
+
 
 /* Klik Card / Baris untuk Respon Satuan */
 .item.can-click,
@@ -228,6 +320,29 @@ button.ex{background:var(--accent-soft);color:#0F766E;border-color:#99F6E4}
 .pill-active{background:#ECFDF5;color:#047857}
 .pill-due{background:var(--red-soft);color:var(--red-text)}
 .pill-rep{background:#F3E8FF;color:#6B21A8;border:1px solid #D8B4FE}
+.pill-rep-global{background:#FCE7F3;color:#9D174D;border:1px solid #F9A8D4}
+
+/* Item Finding Category Badges */
+.pill-item-system{background:#DBEAFE;color:#1E40AF;border:1px solid #93C5FD}
+.pill-item-cabin{background:#CCFBF1;color:#0F766E;border:1px solid #5EEAD4}
+.pill-item-structure{background:#FFEDD5;color:#9A3412;border:1px solid #FDBA74}
+.pill-item-nonac{background:#F1F5F9;color:#334155;border:1px solid #CBD5E1}
+
+/* Typography Hierarchy: Kategori vs Detail Checklist */
+.kat-title{
+  font-size:13px;
+  font-weight:800;
+  color:var(--navy);
+  line-height:1.35;
+}
+.sub-title{
+  font-size:11.5px;
+  font-weight:500;
+  color:#475569;
+  line-height:1.35;
+  margin-top:2px;
+}
+
 
 /* Dashboard KPI, Charts & Leaderboard */
 .kpi-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:14px}
@@ -258,16 +373,21 @@ button.ex{background:var(--accent-soft);color:#0F766E;border-color:#99F6E4}
 .rank-pos.top-2{background:#E2E8F0;color:#334155;border:1px solid #94A3B8}
 .rank-pos.top-3{background:#FFEDD5;color:#9A3412;border:1px solid #FB923C}
 
-/* Data Table */
-.tbl-wrap{width:100%;overflow-x:auto;border:1px solid var(--border);border-radius:10px;background:#fff}
-.data-tbl{width:100%;border-collapse:collapse;font-size:12.5px;min-width:760px}
+/* Data Table (Anti-Overlap & Clean Wrapping) */
+.tbl-wrap{width:100%;overflow-x:auto;border:1px solid var(--border);border-radius:12px;background:#fff;box-shadow:var(--shadow-sm)}
+.data-tbl{width:100%;border-collapse:collapse;font-size:12.5px;min-width:980px;table-layout:fixed}
 .data-tbl th{
-  background:#F8FAFC;color:var(--navy);font-weight:700;text-transform:uppercase;font-size:11px;
-  letter-spacing:.03em;padding:10px 12px;text-align:left;border-bottom:1px solid var(--border-strong);
+  background:#F8FAFC;color:var(--navy);font-weight:800;text-transform:uppercase;font-size:11px;
+  letter-spacing:.03em;padding:11px 10px;text-align:left;border-bottom:1.5px solid var(--border-strong);
+  vertical-align:middle;
 }
-.data-tbl td{padding:10px 12px;border-bottom:1px solid var(--border);vertical-align:middle}
+.data-tbl td{
+  padding:11px 10px;border-bottom:1px solid var(--border);vertical-align:top;
+  overflow-wrap:anywhere;word-break:break-word;line-height:1.4;
+}
 .data-tbl tr:hover td{background:#F8FAFC}
 .data-tbl tr.row-pending td{background:#FFFBEB}
+
 
 /* Mobile User Cards */
 .user-card{
