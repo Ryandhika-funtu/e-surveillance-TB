@@ -607,3 +607,20 @@ nav button.on{color:var(--navy);background:var(--blue-soft)}
 @media (min-width: 1180px) {
   .kpi-grid { grid-template-columns: repeat(6, 1fr); }
 }
+
+/* Sticky Left Column (Freeze Unit UIC on Matrix Table) */
+.matrix-tbl th:first-child,
+.matrix-tbl td:first-child{
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: #FFFFFF;
+  box-shadow: 2px 0 6px -2px rgba(15, 23, 42, 0.12);
+}
+.matrix-tbl th:first-child{
+  background: #F8FAFC;
+  z-index: 3;
+}
+.matrix-tbl tr:hover td:first-child{
+  background: #F8FAFC;
+}
