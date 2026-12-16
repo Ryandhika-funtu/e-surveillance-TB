@@ -66,10 +66,11 @@ function todayWibStr() {
   return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
 }
 
-// Global Auto-UPPERCASE untuk semua input & textarea selain password/date/file
+// Global Auto-UPPERCASE untuk semua input & textarea selain password/date/file/no-upper
 document.addEventListener('input', e => {
   const el = e.target;
   if (!el || !el.matches('input, textarea')) return;
+  if (el.classList.contains('no-upper')) return;
   const type = (el.type || '').toLowerCase();
   if (['password', 'date', 'file', 'checkbox', 'radio', 'hidden'].includes(type)) return;
   const start = el.selectionStart;
@@ -259,8 +260,8 @@ function authModal(noticeMsg = '', onSuccess = null) {
             <label>Nama Lengkap <span style="color:var(--red)">*</span>
               <input id="rName" placeholder="NAMA LENGKAP SESUAI ID" required>
             </label>
-            <label>Unit (Division - Wajib 3 Huruf) <span style="color:var(--red)">*</span>
-              <input id="rDiv" maxlength="3" minlength="3" pattern="[A-Za-z]{3}" placeholder="CONTOH: TBR / TBP / TBQ" required>
+            <label>Unit (Division - 2 atau 3 Huruf) <span style="color:var(--red)">*</span>
+              <input id="rDiv" maxlength="3" minlength="2" pattern="[A-Za-z]{2,3}" placeholder="CONTOH: TB / TBR / TBP" required>
             </label>
             <label>Role Akses <span style="color:var(--red)">*</span>
               <select id="rRole" required>
@@ -327,7 +328,7 @@ function authModal(noticeMsg = '', onSuccess = null) {
       $('#regForm').onsubmit = e => {
         e.preventDefault();
         run(async () => {
-          if (!/^[A-Z]{3}$/.test($('#rDiv').value)) throw new Error('Unit (Division) harus tepat 3 huruf');
+          if (!/^[A-Z]{2,3}$/.test($('#rDiv').value)) throw new Error('Unit (Division) harus 2 atau 3 huruf');
           if ($('#rPw').value !== $('#rPw2').value) throw new Error('Konfirmasi password tidak cocok');
           await api('register', {
             nip: $('#rNip').value.trim().toUpperCase(),
@@ -573,8 +574,8 @@ function inputView() {
     ov.innerHTML = `
       <div class="sub-box">
         <h3>Tambah UIC Baru</h3>
-        <p style="font-size:12px;color:var(--muted)">Wajib tepat 3 huruf kapital (tanpa angka/spasi) dan dicegah dari duplikasi.</p>
-        <input id="newMasterInp" maxlength="3" placeholder="CONTOH: TBR / TBP / TBQ" autocomplete="off">
+        <p style="font-size:12px;color:var(--muted)">Wajib 2 atau 3 huruf kapital (tanpa angka/spasi) dan dicegah dari duplikasi.</p>
+        <input id="newMasterInp" maxlength="3" placeholder="CONTOH: TB / TBR / TBP" autocomplete="off">
         <div class="row" style="margin-top:12px">
           <button type="button" class="s" id="cancelM" style="flex:1">Batal</button>
           <button type="button" class="p" id="saveM" style="flex:1">Simpan</button>
@@ -585,7 +586,7 @@ function inputView() {
     $('#cancelM').onclick = () => ov.remove();
     $('#saveM').onclick = () => run(async () => {
       const clean = $('#newMasterInp').value.replace(/[^A-Za-z]/g, '').toUpperCase();
-      if (!/^[A-Z]{3}$/.test(clean)) throw new Error('UIC harus tepat 3 huruf');
+      if (!/^[A-Z]{2,3}$/.test(clean)) throw new Error('UIC harus 2 atau 3 huruf');
       const updatedList = await api('add_master', { type: 'uic', val: clean });
       state.uics = updatedList;
       $('#f_uic').innerHTML = `<option value="">-- PILIH UIC --</option>` +
@@ -1468,8 +1469,8 @@ function adminView() {
                 Pengguna: <b>${esc(target.n)}</b> (${esc(target.nip)})
               </p>
 
-              <label>Unit / Division (Wajib 3 Huruf)
-                <input id="edDiv" maxlength="3" value="${esc(target.div || '')}" placeholder="CONTOH: TBR / TBP">
+              <label>Unit / Division (2 atau 3 Huruf)
+                <input id="edDiv" maxlength="3" value="${esc(target.div || '')}" placeholder="CONTOH: TB / TBR / TBP">
               </label>
 
               <label>Role Akses
@@ -1491,7 +1492,7 @@ function adminView() {
           $('#cancelEd').onclick = () => ov.remove();
           $('#saveEd').onclick = () => run(async () => {
             const cleanDiv = $('#edDiv').value.trim().toUpperCase();
-            if (!/^[A-Z]{3}$/.test(cleanDiv)) throw new Error('Unit (Division) harus tepat 3 huruf');
+            if (!/^[A-Z]{2,3}$/.test(cleanDiv)) throw new Error('Unit (Division) harus 2 atau 3 huruf');
             await api('edit_user_role', {
               nip: target.nip,
               div: cleanDiv,
@@ -1518,7 +1519,7 @@ function adminView() {
               </p>
 
               <label>Password Sementara Baru (Min. 6 Karakter)
-                <input id="rstPwInp" placeholder="Masukkan password sementara" autocomplete="off">
+                <input id="rstPwInp" class="no-upper" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Masukkan password sementara" autocomplete="off">
               </label>
 
               <div class="row" style="margin-top:14px">
@@ -1563,7 +1564,7 @@ function adminView() {
         <div class="sheet">
           <h3>Tambah Akun Pengguna Baru</h3>
           <p style="font-size:12px;color:var(--muted)">
-            Admin mendefinisikan NIP, Nama, Unit/Division (wajib 3 huruf), Role, dan Password sementara.
+            Admin mendefinisikan NIP, Nama, Unit/Division (2 atau 3 huruf), Role, dan Password sementara.
           </p>
 
           <label>NIP (Tanpa Spasi) <span style="color:var(--red)">*</span>
@@ -1574,8 +1575,8 @@ function adminView() {
             <input id="admName" placeholder="NAMA LENGKAP" autocomplete="off">
           </label>
 
-          <label>Unit / Division (Wajib 3 Huruf) <span style="color:var(--red)">*</span>
-            <input id="admDiv" maxlength="3" placeholder="CONTOH: TBR / TBP" autocomplete="off">
+          <label>Unit / Division (2 atau 3 Huruf) <span style="color:var(--red)">*</span>
+            <input id="admDiv" maxlength="3" placeholder="CONTOH: TB / TBR / TBP" autocomplete="off">
           </label>
 
           <label>Role Akses <span style="color:var(--red)">*</span>
@@ -1587,7 +1588,7 @@ function adminView() {
           </label>
 
           <label>Password Sementara <span style="color:var(--red)">*</span>
-            <input id="admTempPw" placeholder="Masukkan password awal" autocomplete="off">
+            <input id="admTempPw" class="no-upper" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Masukkan password awal" autocomplete="off">
           </label>
 
           <div class="row" style="margin-top:14px">
@@ -1602,7 +1603,7 @@ function adminView() {
       $('#cancelAddUser').onclick = () => ov.remove();
 
       $('#btnAddUser').onclick = () => run(async () => {
-        if (!/^[A-Z]{3}$/.test($('#admDiv').value)) throw new Error('Unit / Division harus tepat 3 huruf');
+        if (!/^[A-Z]{2,3}$/.test($('#admDiv').value)) throw new Error('Unit / Division harus 2 atau 3 huruf');
         await api('admin_create_user', {
           nip: $('#admNip').value.trim().toUpperCase(),
           n: $('#admName').value.trim().toUpperCase(),
