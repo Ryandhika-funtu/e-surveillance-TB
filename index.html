@@ -4,12 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#002240">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="e-Surveillance TB">
   <link rel="icon" href="data:,">
   <title>e-Surveillance TB</title>
+
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=10">
+  <link rel="stylesheet" href="style.css?v=11">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
 </head>
@@ -36,13 +40,16 @@
       <div class="sb-title">e-Surveillance TB</div>
       <div class="sb-sub">Wide-Body Base Maintenance</div>
     </div>
-    <div class="sb-user" id="sbUser"></div>
     <div class="sb-menu" id="sbNav"></div>
-    <div class="sb-foot" id="sbFoot"></div>
+    <div class="sb-bottom">
+      <div class="sb-user" id="sbUser"></div>
+      <div class="sb-foot" id="sbFoot"></div>
+    </div>
   </aside>
+
 
   <main id="app"></main>
   <nav id="nav"></nav>
   <div id="ts"></div>
-  <script src="app.js?v=10"></script>
+  <script src="app.js?v=11"></script>
 </body></html>
