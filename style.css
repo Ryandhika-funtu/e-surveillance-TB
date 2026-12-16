@@ -68,8 +68,16 @@ h4{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--blue
 
 label{display:block;font-size:12.5px;font-weight:600;color:#1e293b;margin-bottom:12px}
 input,select,textarea{
-  display:block;width:100%;margin-top:5px;padding:10px 12px;font:inherit;
+  display:block;width:100%;min-width:0;max-width:100%;margin-top:5px;padding:10px 12px;font:inherit;
   border:1px solid var(--border-strong);border-radius:9px;background:#fff;color:var(--text);
+  -webkit-appearance:none;appearance:none;
+}
+input[type="date"]{
+  height:40px;line-height:20px;padding:8px 10px;font-size:13px;
+}
+select{
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23475569' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 11px center;padding-right:32px;
 }
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 3px rgba(0,82,155,.16)}
 input[readonly]{background:#F8FAFC;color:#334155;font-weight:700;border-color:#CBD5E1;cursor:not-allowed}
@@ -96,54 +104,49 @@ button.ex{background:var(--accent-soft);color:#0F766E;border-color:#99F6E4}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;margin-bottom:10px}
 .row>input,.row>select{margin-top:0;flex:1;min-width:130px}
 
-/* Filter Grid Presisi untuk HP & Laptop */
-.filter-bar{
-  display:grid;
-  grid-template-columns:1fr;
-  gap:10px;
-  margin-bottom:10px;
-}
-.filter-bar .f-field{
-  display:flex;
-  flex-direction:column;
-  gap:4px;
-  margin:0;
-}
-.filter-bar .f-field span{
-  font-size:11px;
-  font-weight:700;
-  color:var(--muted);
-  text-transform:uppercase;
-  letter-spacing:.03em;
-}
-.filter-bar input,
-.filter-bar select{
-  margin-top:0;
-  width:100%;
-  height:40px;
-  padding:8px 11px;
-}
-.filter-bar .f-actions{
+/* Unified Single Search Bar & Date Pair (Rapi di HP & Laptop) */
+.search-bar{
   display:flex;
   gap:8px;
-  align-items:flex-end;
+  align-items:center;
+  margin-bottom:10px;
 }
-.filter-bar .f-actions button{
-  height:40px;
+.search-bar input{
+  margin-top:0;
   flex:1;
+  min-width:0;
+  height:40px;
+  padding:8px 12px;
+}
+.search-bar button{
+  height:40px;
+  flex-shrink:0;
+  padding:0 14px;
+}
+.date-pair{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:8px;
+}
+.date-pair label{
+  margin-bottom:0;
+  min-width:0;
 }
 
-@media (min-width: 640px) {
-  .filter-bar.fb-dash{ grid-template-columns: repeat(2, 1fr); }
-  .filter-bar.fb-list{ grid-template-columns: repeat(2, 1fr); }
-  .filter-bar.fb-admin{ grid-template-columns: repeat(2, 1fr); }
+/* Sortable Table Header */
+.data-tbl th.sortable{
+  cursor:pointer;
+  user-select:none;
+  white-space:nowrap;
 }
-
-@media (min-width: 1024px) {
-  .filter-bar.fb-dash{ grid-template-columns: 1fr 1fr 1.1fr 1fr 1.4fr auto; }
-  .filter-bar.fb-list{ grid-template-columns: 1.6fr 1fr 1.1fr 1fr 1.1fr auto; }
-  .filter-bar.fb-admin{ grid-template-columns: 1.6fr 1fr 1fr auto; }
-  .filter-bar .f-actions button{ flex:initial; }
+.data-tbl th.sortable:hover{
+  background:#E2E8F0;
+}
+.sort-ind{
+  display:inline-block;
+  margin-left:4px;
+  font-size:10px;
+  color:var(--blue);
 }
 
 /* Klik Card / Baris untuk Respon Satuan */
