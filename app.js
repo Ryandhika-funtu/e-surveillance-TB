@@ -129,37 +129,11 @@ document.addEventListener('input', e => {
 
 let tok = localStorage.getItem('srv_tok');
 let me = JSON.parse(localStorage.getItem('srv_me') || 'null');
-let state = { findings: [], katMap: {}, uics: [], divs: [], calc: {}, pendingUsers: 0 };
+let state = { findings: [], katMap: {}, uics: [], divs: [], calc: {} };
 let view = 'dash';
 let photoData = '';
 let selectedSubItem = '';
-let lastNotifiedPending = Number(localStorage.getItem('srv_last_pending') || '0');
 
-function requestAdminNotifyPermission() {
-  if (!me || me.r !== 'admin') return;
-  if ('Notification' in window && Notification.permission === 'default') {
-    try { Notification.requestPermission(); } catch (e) {}
-  }
-}
-
-function notifyAdminPendingUsers(count) {
-  if (!me || me.r !== 'admin') return;
-  if (count > 0 && count > lastNotifiedPending) {
-    const msg = `Ada ${count} akun baru menunggu persetujuan (ACC) Admin.`;
-    toast(msg);
-    if ('Notification' in window && Notification.permission === 'granted') {
-      try {
-        const n = new Notification('e-Surveillance TB - Persetujuan Akun', {
-          body: msg,
-          tag: 'srv-pending-acc'
-        });
-        n.onclick = () => { window.focus(); go('adm'); n.close(); };
-      } catch (e) {}
-    }
-  }
-  lastNotifiedPending = count;
-  localStorage.setItem('srv_last_pending', String(count));
-}
 
 
 function toast(m) {
@@ -196,15 +170,11 @@ async function run(fn) {
 
 async function loadAll() {
   const prevSig = JSON.stringify((state.findings || []).map(x => [x.id, x.status, x.fbat]));
-  const next = await api('init_data');
-  state = next;
-  nav();
-  if (me && me.r === 'admin') {
-    notifyAdminPendingUsers(Number(state.pendingUsers || 0));
-  }
+  state = await api('init_data');
   const nextSig = JSON.stringify((state.findings || []).map(x => [x.id, x.status, x.fbat]));
   return prevSig !== nextSig;
 }
+
 
 
 function doLogout() {
@@ -2355,7 +2325,6 @@ setInterval(async () => {
 (async () => {
   hdr();
   nav();
-  requestAdminNotifyPermission();
   if (me && me.mustChange) {
     forceChangePasswordView();
     return;
@@ -2365,3 +2334,4 @@ setInterval(async () => {
     go('dash');
   });
 })();
+
