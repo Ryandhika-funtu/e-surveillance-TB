@@ -1,4 +1,4 @@
-const API = 'GANTI_DENGAN_URL_WEB_APP_APPS_SCRIPT_ANDA';
+const API = 'https://script.google.com/macros/s/AKfycby3h2zIchMXwE7lL0ejSvs3N3CbtA2EH4AZ2AMrSbLv8T8bhhhj46CUichlHndNx9HB/exec';
 
 const AREA_DEFAULTS = [
   'Hangar 1 Line 1',
