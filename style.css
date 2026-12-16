@@ -149,6 +149,27 @@ button.ex{background:var(--accent-soft);color:#0F766E;border-color:#99F6E4}
   color:var(--blue);
 }
 
+/* Period Pill Filter on Dashboard */
+.period-tabs{
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+  margin-bottom:10px;
+}
+.period-tabs button{
+  padding:7px 12px;
+  font-size:12px;
+  border-radius:8px;
+  background:#F8FAFC;
+  border:1px solid var(--border-strong);
+  color:var(--muted);
+}
+.period-tabs button.on{
+  background:var(--navy);
+  border-color:var(--navy);
+  color:#fff;
+}
+
 /* Klik Card / Baris untuk Respon Satuan */
 .item.can-click,
 .data-tbl tbody tr.can-click{
