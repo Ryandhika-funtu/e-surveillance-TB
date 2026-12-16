@@ -83,8 +83,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--blue);bo
 input[readonly]{background:#F8FAFC;color:#334155;font-weight:700;border-color:#CBD5E1;cursor:not-allowed}
 
 /* Auto Uppercase Visual */
-input:not([type="password"]):not([type="date"]):not([type="file"]),
-textarea{
+input:not([type="password"]):not([type="date"]):not([type="file"]):not(.no-upper),
+textarea:not(.no-upper){
   text-transform:uppercase;
 }
 
