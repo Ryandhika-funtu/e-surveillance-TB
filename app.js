@@ -1270,9 +1270,11 @@ function adminView() {
                       </td>
                       <td style="text-align:right;white-space:nowrap">
                         ${u.st === 'pending' ? `
-                          <button type="button" class="ex" data-acc="${esc(u.nip)}" style="background:var(--green-soft);color:var(--green-text);border-color:#86efac;margin-right:6px">
+                          <button type="button" class="ex" data-acc="${esc(u.nip)}" style="background:var(--green-soft);color:var(--green-text);border-color:#86efac;margin-right:4px">
                             ${ICO.check}<span>ACC Akun</span>
-                          </button>` : ''}
+                          </button>` : `
+                          <button type="button" class="s" data-edit="${esc(u.nip)}" style="margin-right:4px">Edit Role</button>
+                          <button type="button" class="ex" data-rst="${esc(u.nip)}" style="margin-right:4px">Reset PW</button>`}
                         <button type="button" class="d" data-del="${esc(u.nip)}">Hapus</button>
                       </td>
                     </tr>`;
@@ -1299,11 +1301,13 @@ function adminView() {
                   ${u.mustChange ? ' &bull; <span style="color:#00529B;font-weight:700">WAJIB GANTI PASSWORD</span>' : ''}
                 </div>
               </div>
-              <div class="row" style="margin:0;gap:8px">
+              <div class="row" style="margin:0;gap:6px">
                 ${u.st === 'pending' ? `
                   <button type="button" class="ex" data-acc="${esc(u.nip)}" style="background:var(--green-soft);color:var(--green-text);border-color:#86efac">
                     ${ICO.check}<span>ACC Akun</span>
-                  </button>` : ''}
+                  </button>` : `
+                  <button type="button" class="s" data-edit="${esc(u.nip)}">Edit Role</button>
+                  <button type="button" class="ex" data-rst="${esc(u.nip)}">Reset PW</button>`}
                 <button type="button" class="d" data-del="${esc(u.nip)}">Hapus</button>
               </div>
             </div>`;
@@ -1316,6 +1320,91 @@ function adminView() {
           toast('Akun disetujui (ACC) dan siap digunakan');
           adminView();
         });
+      });
+
+      app.querySelectorAll('button[data-edit]').forEach(btn => {
+        btn.onclick = () => {
+          const target = users.find(x => x.nip === btn.dataset.edit);
+          if (!target) return;
+          const ov = document.createElement('div');
+          ov.id = 'md';
+          ov.innerHTML = `
+            <div class="sheet">
+              <h3>Edit Role &amp; Unit Pengguna</h3>
+              <p style="font-size:12px;color:var(--muted)">
+                Pengguna: <b>${esc(target.n)}</b> (${esc(target.nip)})
+              </p>
+
+              <label>Unit / Division (Wajib 3 Huruf)
+                <input id="edDiv" maxlength="3" value="${esc(target.div || '')}" placeholder="CONTOH: TBR / TBP">
+              </label>
+
+              <label>Role Akses
+                <select id="edRole">
+                  <option value="inspector" ${target.r === 'inspector' ? 'selected' : ''}>SURVEILLANCE INSPECTOR (INPUT FINDING)</option>
+                  <option value="responder" ${target.r === 'responder' ? 'selected' : ''}>ACTION RESPONDER (JAWAB / FEEDBACK)</option>
+                  <option value="admin" ${target.r === 'admin' ? 'selected' : ''}>ADMINISTRATOR</option>
+                </select>
+              </label>
+
+              <div class="row" style="margin-top:14px">
+                <button type="button" class="s" id="cancelEd" style="flex:1">Batal</button>
+                <button type="button" class="p" id="saveEd" style="flex:1">Simpan Perubahan</button>
+              </div>
+            </div>`;
+          document.body.append(ov);
+
+          $('#edDiv').oninput = e => { e.target.value = e.target.value.replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3); };
+          $('#cancelEd').onclick = () => ov.remove();
+          $('#saveEd').onclick = () => run(async () => {
+            const cleanDiv = $('#edDiv').value.trim().toUpperCase();
+            if (!/^[A-Z]{3}$/.test(cleanDiv)) throw new Error('Unit (Division) harus tepat 3 huruf');
+            await api('edit_user_role', {
+              nip: target.nip,
+              div: cleanDiv,
+              r: $('#edRole').value
+            });
+            ov.remove();
+            toast(`Data ${target.n} berhasil diperbarui`);
+            adminView();
+          });
+        };
+      });
+
+      app.querySelectorAll('button[data-rst]').forEach(btn => {
+        btn.onclick = () => {
+          const target = users.find(x => x.nip === btn.dataset.rst);
+          if (!target) return;
+          const ov = document.createElement('div');
+          ov.id = 'md';
+          ov.innerHTML = `
+            <div class="sheet">
+              <h3>Reset Password Sementara</h3>
+              <p style="font-size:12px;color:var(--muted)">
+                Pengguna: <b>${esc(target.n)}</b> (${esc(target.nip)}). Setelah login dengan password baru ini, pengguna akan diminta membuat password permanen.
+              </p>
+
+              <label>Password Sementara Baru (Min. 6 Karakter)
+                <input id="rstPwInp" placeholder="Masukkan password sementara" autocomplete="off">
+              </label>
+
+              <div class="row" style="margin-top:14px">
+                <button type="button" class="s" id="cancelRst" style="flex:1">Batal</button>
+                <button type="button" class="p" id="saveRst" style="flex:1">Reset Password</button>
+              </div>
+            </div>`;
+          document.body.append(ov);
+
+          $('#cancelRst').onclick = () => ov.remove();
+          $('#saveRst').onclick = () => run(async () => {
+            const pwVal = $('#rstPwInp').value.trim();
+            if (pwVal.length < 6) throw new Error('Password sementara minimal 6 karakter');
+            await api('reset_user_pw', { nip: target.nip, pw: pwVal });
+            ov.remove();
+            toast(`Password sementara untuk ${target.n} berhasil direset`);
+            adminView();
+          });
+        };
       });
 
       app.querySelectorAll('button[data-del]').forEach(btn => {
