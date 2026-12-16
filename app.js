@@ -474,6 +474,7 @@ function inputView() {
     toast(`Finding ${res.id} tersimpan (Due Date: ${res.ddate})`);
     go('list');
   });
+}
 
 // ----------------------------------------------------------------------------
 // LIST FINDINGS & MULTI-SELECT BATCH FEEDBACK (POIN 8 & 13)
