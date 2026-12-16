@@ -1883,10 +1883,21 @@ function dashView() {
     } else {
       $('#unitMatrixWrap').innerHTML = `
         <div class="tbl-wrap">
-          <table class="data-tbl" style="min-width:740px">
+          <table class="data-tbl matrix-tbl" style="min-width:760px">
+            <colgroup>
+              <col style="width:105px">
+              <col style="width:72px">
+              <col style="width:78px">
+              <col style="width:128px">
+              <col style="width:86px">
+              <col style="width:115px">
+              <col style="width:115px">
+              <col style="width:180px">
+            </colgroup>
             <thead>
               <tr>
                 <th>Unit (UIC)</th>
+
                 <th style="text-align:center">Total</th>
                 <th style="text-align:center">Open</th>
                 <th style="text-align:center">Closed</th>
