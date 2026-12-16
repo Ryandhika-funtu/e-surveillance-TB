@@ -826,18 +826,52 @@ function listView() {
 }
 
 // ----------------------------------------------------------------------------
-// DASHBOARD ANALITIK LENGKAP: KPI, TREN HARIAN, CHARTS & LEADERBOARD RANKING
+// DASHBOARD ANALITIK: ALL, WEEK, MONTH, WEEKLY (1 THN), MONTHLY (1 THN)
 // ----------------------------------------------------------------------------
 function dashView() {
   const today = todayWibStr();
   const charts = {};
+  let periodMode = 'all'; // 'all' | 'week' | 'month' | 'weekly' | 'monthly'
+
+  const parseIsoDate = str => {
+    const s = String(str || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+    const d = new Date(s);
+    if (!isNaN(d.getTime())) return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+    return '';
+  };
+
+  const getWeekBounds = iso => {
+    const [y, m, d] = iso.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    const day = dt.getUTCDay() || 7; // Senin=1 .. Minggu=7
+    const mon = new Date(dt); mon.setUTCDate(dt.getUTCDate() - (day - 1));
+    const sun = new Date(mon); sun.setUTCDate(mon.getUTCDate() + 6);
+    return [mon.toISOString().slice(0, 10), sun.toISOString().slice(0, 10)];
+  };
+
+  const getIsoWeekLabel = iso => {
+    const [y, m, d] = iso.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    const dayNum = dt.getUTCDay() || 7;
+    dt.setUTCDate(dt.getUTCDate() + 4 - dayNum);
+    const yearStart = new Date(Date.UTC(dt.getUTCFullYear(), 0, 1));
+    const wk = Math.ceil((((dt - yearStart) / 86400000) + 1) / 7);
+    return 'W' + String(wk).padStart(2, '0');
+  };
+
+  const MONTH_NAMES = ['JAN', 'FEB', 'MAR', 'APR', 'MEI', 'JUN', 'JUL', 'AGU', 'SEP', 'OKT', 'NOV', 'DES'];
+  const DAY_NAMES = ['MINGGU', 'SENIN', 'SELASA', 'RABU', 'KAMIS', 'JUMAT', 'SABTU'];
+  const curYear = today.slice(0, 4);
+  const curMonth = today.slice(0, 7);
+  const [wkStart, wkEnd] = getWeekBounds(today);
 
   app.innerHTML = `
     <div class="card">
       <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px">
         <div>
           <h3 style="margin:0">Executive Dashboard e-Surveillance TB</h3>
-          <small style="color:var(--muted)">Pemantauan temuan, batas waktu penyelesaian, tren harian, dan kontribusi personel</small>
+          <small style="color:var(--muted)">Pemantauan temuan, batas waktu penyelesaian, tren periode, dan kontribusi personel</small>
         </div>
         <div class="row" style="margin:0">
           <button type="button" class="ex" id="dashXlsx">${ICO.dl}<span>Export Excel</span></button>
@@ -845,8 +879,16 @@ function dashView() {
         </div>
       </div>
 
+      <div class="period-tabs" id="dashPeriods">
+        <button type="button" class="on" data-p="all">Semua Data</button>
+        <button type="button" data-p="week">Week (Minggu Ini)</button>
+        <button type="button" data-p="month">Month (Bulan Ini)</button>
+        <button type="button" data-p="weekly">Weekly (Tren Mingguan ${curYear})</button>
+        <button type="button" data-p="monthly">Monthly (Tren Bulanan ${curYear})</button>
+      </div>
+
       <div class="search-bar" style="margin-bottom:0">
-        <input id="dQuery" placeholder="CARI TANGGAL (2026-12), A/C REG, AREA, UIC, STATUS, KATEGORI, ATAU NAMA PERSONEL...">
+        <input id="dQuery" placeholder="CARI TANGGAL, A/C REG, AREA, UIC, STATUS, KATEGORI, ATAU NAMA PERSONEL...">
         <button type="button" class="s" id="dReset">Reset</button>
       </div>
     </div>
@@ -854,7 +896,7 @@ function dashView() {
     <div class="kpi-grid" id="dashKpis"></div>
 
     <div class="card">
-      <h4><span>Tren Temuan Baru vs Penyelesaian per Hari</span><small id="lblDailySummary" style="color:var(--muted)"></small></h4>
+      <h4><span id="lblTrendTitle">Tren Temuan Baru vs Penyelesaian</span><small id="lblDailySummary" style="color:var(--muted)"></small></h4>
       <div style="height:240px"><canvas id="chDaily"></canvas></div>
     </div>
 
@@ -880,6 +922,11 @@ function dashView() {
     const fQ = $('#dQuery').value.trim().toUpperCase();
 
     const rows = state.findings.filter(f => {
+      const sIso = parseIsoDate(f.sdate);
+      if (periodMode === 'week' && !(sIso >= wkStart && sIso <= wkEnd)) return false;
+      if (periodMode === 'month' && !sIso.startsWith(curMonth)) return false;
+      if ((periodMode === 'weekly' || periodMode === 'monthly') && !sIso.startsWith(curYear)) return false;
+
       if (!fQ) return true;
       const isOverdue = f.status === 'OPEN' && f.ddate && f.ddate < today;
       const searchable = [
@@ -898,7 +945,7 @@ function dashView() {
     const rate = total ? Math.round((closed / total) * 100) : 0;
 
     $('#dashKpis').innerHTML = `
-      <div class="kpi-card"><small>Total Findings</small><div class="kpi-val">${total}</div><div class="kpi-sub">Semua kategori</div></div>
+      <div class="kpi-card"><small>Total Findings</small><div class="kpi-val">${total}</div><div class="kpi-sub">Sesuai periode terpilih</div></div>
       <div class="kpi-card" style="border-top-color:var(--red)"><small>Status Open</small><div class="kpi-val" style="color:var(--red)">${open}</div><div class="kpi-sub">Belum closed</div></div>
       <div class="kpi-card" style="border-top-color:var(--green)"><small>Status Closed</small><div class="kpi-val" style="color:var(--green)">${closed}</div><div class="kpi-sub">Sudah ditindaklanjuti</div></div>
       <div class="kpi-card" style="border-top-color:#b91c1c"><small>Overdue (Lewat Due)</small><div class="kpi-val" style="color:#b91c1c">${overdue}</div><div class="kpi-sub">Melewati batas H+1</div></div>
@@ -906,38 +953,116 @@ function dashView() {
       <div class="kpi-card" style="border-top-color:var(--blue)"><small>Closure Rate</small><div class="kpi-val" style="color:var(--blue)">${rate}%</div><div class="kpi-sub">${closed} dari ${total} selesai</div></div>
     `;
 
-    const parseAnyDate = str => {
-      const s = String(str || '').trim();
-      if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
-      const d = new Date(s);
-      if (!isNaN(d.getTime())) return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
-      return '';
-    };
+    // Agregasi Grafik Tren sesuai mode (all | week | month | weekly | monthly)
+    const bucketMap = {};
+    let orderedKeys = [];
+    let unitName = 'hari';
 
-    const dailyMap = {};
-    rows.forEach(x => {
-      const inDay = parseAnyDate(x.sdate);
-      if (inDay) {
-        if (!dailyMap[inDay]) dailyMap[inDay] = { inCnt: 0, outCnt: 0 };
-        dailyMap[inDay].inCnt += 1;
-      }
-      if (x.status === 'CLOSED' && x.fbat) {
-        const outDay = parseAnyDate(x.fbat);
-        if (outDay) {
-          if (!dailyMap[outDay]) dailyMap[outDay] = { inCnt: 0, outCnt: 0 };
-          dailyMap[outDay].outCnt += 1;
+    if (periodMode === 'monthly') {
+      $('#lblTrendTitle').textContent = `Tren Bulanan Tahun ${curYear} (Month-to-Month)`;
+      unitName = 'bulan';
+      orderedKeys = [...MONTH_NAMES];
+      orderedKeys.forEach(k => bucketMap[k] = { inCnt: 0, outCnt: 0 });
+      rows.forEach(x => {
+        const sIso = parseIsoDate(x.sdate);
+        if (sIso.startsWith(curYear)) {
+          const mIdx = Number(sIso.slice(5, 7)) - 1;
+          if (bucketMap[MONTH_NAMES[mIdx]]) bucketMap[MONTH_NAMES[mIdx]].inCnt += 1;
         }
+        if (x.status === 'CLOSED' && x.fbat) {
+          const cIso = parseIsoDate(x.fbat);
+          if (cIso.startsWith(curYear)) {
+            const mIdx = Number(cIso.slice(5, 7)) - 1;
+            if (bucketMap[MONTH_NAMES[mIdx]]) bucketMap[MONTH_NAMES[mIdx]].outCnt += 1;
+          }
+        }
+      });
+    } else if (periodMode === 'weekly') {
+      $('#lblTrendTitle').textContent = `Tren Mingguan Tahun ${curYear} (Week-to-Week)`;
+      unitName = 'minggu';
+      rows.forEach(x => {
+        const sIso = parseIsoDate(x.sdate);
+        if (sIso.startsWith(curYear)) {
+          const wk = getIsoWeekLabel(sIso);
+          if (!bucketMap[wk]) bucketMap[wk] = { inCnt: 0, outCnt: 0 };
+          bucketMap[wk].inCnt += 1;
+        }
+        if (x.status === 'CLOSED' && x.fbat) {
+          const cIso = parseIsoDate(x.fbat);
+          if (cIso.startsWith(curYear)) {
+            const wk = getIsoWeekLabel(cIso);
+            if (!bucketMap[wk]) bucketMap[wk] = { inCnt: 0, outCnt: 0 };
+            bucketMap[wk].outCnt += 1;
+          }
+        }
+      });
+      orderedKeys = Object.keys(bucketMap).sort();
+    } else if (periodMode === 'week') {
+      $('#lblTrendTitle').textContent = `Tren Minggu Ini (${wkStart} s.d. ${wkEnd})`;
+      unitName = 'hari';
+      const [y, m, d] = wkStart.split('-').map(Number);
+      for (let i = 0; i < 7; i++) {
+        const dt = new Date(Date.UTC(y, m - 1, d + i));
+        const iso = dt.toISOString().slice(0, 10);
+        const lbl = `${DAY_NAMES[dt.getUTCDay()].slice(0, 3)} (${iso.slice(8, 10)})`;
+        orderedKeys.push(lbl);
+        bucketMap[lbl] = { iso, inCnt: 0, outCnt: 0 };
       }
-    });
-    const sortedDates = Object.keys(dailyMap).sort();
-    const avgIn = sortedDates.length ? (total / sortedDates.length).toFixed(1) : '0';
-    const avgOut = sortedDates.length ? (closed / sortedDates.length).toFixed(1) : '0';
-    $('#lblDailySummary').textContent = `Rata-rata: ${avgIn} finding/hari | ${avgOut} closing/hari`;
+      rows.forEach(x => {
+        const sIso = parseIsoDate(x.sdate);
+        const foundIn = orderedKeys.find(k => bucketMap[k].iso === sIso);
+        if (foundIn) bucketMap[foundIn].inCnt += 1;
+        if (x.status === 'CLOSED' && x.fbat) {
+          const cIso = parseIsoDate(x.fbat);
+          const foundOut = orderedKeys.find(k => bucketMap[k].iso === cIso);
+          if (foundOut) bucketMap[foundOut].outCnt += 1;
+        }
+      });
+    } else if (periodMode === 'month') {
+      const mTitle = MONTH_NAMES[Number(curMonth.slice(5, 7)) - 1] + ' ' + curYear;
+      $('#lblTrendTitle').textContent = `Tren Bulan Ini (${mTitle})`;
+      unitName = 'hari';
+      rows.forEach(x => {
+        const sIso = parseIsoDate(x.sdate);
+        if (sIso.startsWith(curMonth)) {
+          const dayLbl = sIso.slice(8, 10);
+          if (!bucketMap[dayLbl]) bucketMap[dayLbl] = { inCnt: 0, outCnt: 0 };
+          bucketMap[dayLbl].inCnt += 1;
+        }
+        if (x.status === 'CLOSED' && x.fbat) {
+          const cIso = parseIsoDate(x.fbat);
+          if (cIso.startsWith(curMonth)) {
+            const dayLbl = cIso.slice(8, 10);
+            if (!bucketMap[dayLbl]) bucketMap[dayLbl] = { inCnt: 0, outCnt: 0 };
+            bucketMap[dayLbl].outCnt += 1;
+          }
+        }
+      });
+      orderedKeys = Object.keys(bucketMap).sort();
+    } else {
+      $('#lblTrendTitle').textContent = 'Tren Temuan Baru vs Penyelesaian (Semua Data)';
+      unitName = 'hari';
+      rows.forEach(x => {
+        const inDay = parseIsoDate(x.sdate);
+        if (inDay) {
+          if (!bucketMap[inDay]) bucketMap[inDay] = { inCnt: 0, outCnt: 0 };
+          bucketMap[inDay].inCnt += 1;
+        }
+        if (x.status === 'CLOSED' && x.fbat) {
+          const outDay = parseIsoDate(x.fbat);
+          if (outDay) {
+            if (!bucketMap[outDay]) bucketMap[outDay] = { inCnt: 0, outCnt: 0 };
+            bucketMap[outDay].outCnt += 1;
+          }
+        }
+      });
+      orderedKeys = Object.keys(bucketMap).sort();
+    }
 
-    const drawChart = (key, elId, cfg) => {
-      if (charts[key]) charts[key].destroy();
-      charts[key] = new Chart($(elId), cfg);
-    };
+    const activeBuckets = orderedKeys.filter(k => bucketMap[k].inCnt > 0 || bucketMap[k].outCnt > 0).length || 1;
+    const avgIn = total ? (total / activeBuckets).toFixed(1) : '0';
+    const avgOut = closed ? (closed / activeBuckets).toFixed(1) : '0';
+    $('#lblDailySummary').textContent = `Rata-rata: ${avgIn} temuan/${unitName} | ${avgOut} selesai/${unitName}`;
 
     const noScaleBarOpts = (horizontal = false, showLegend = false) => ({
       indexAxis: horizontal ? 'y' : 'x',
@@ -974,10 +1099,10 @@ function dashView() {
     drawChart('daily', '#chDaily', {
       type: 'bar',
       data: {
-        labels: sortedDates,
+        labels: orderedKeys,
         datasets: [
-          { label: 'Finding Masuk', data: sortedDates.map(d => dailyMap[d].inCnt), backgroundColor: '#00529B', borderRadius: 4 },
-          { label: 'Finding Closed', data: sortedDates.map(d => dailyMap[d].outCnt), backgroundColor: '#16a34a', borderRadius: 4 }
+          { label: 'Temuan Masuk', data: orderedKeys.map(k => bucketMap[k].inCnt), backgroundColor: '#00529B', borderRadius: 4 },
+          { label: 'Temuan Closed', data: orderedKeys.map(k => bucketMap[k].outCnt), backgroundColor: '#16a34a', borderRadius: 4 }
         ]
       },
       options: noScaleBarOpts(false, true)
@@ -1065,9 +1190,18 @@ function dashView() {
   };
 
   renderDash();
+  $('#dashPeriods').onclick = e => {
+    const b = e.target.closest('button[data-p]');
+    if (!b) return;
+    periodMode = b.dataset.p;
+    $('#dashPeriods').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    renderDash();
+  };
   $('#dQuery').oninput = renderDash;
   $('#dReset').onclick = () => {
     $('#dQuery').value = '';
+    periodMode = 'all';
+    $('#dashPeriods').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.p === 'all'));
     renderDash();
   };
 
@@ -1146,6 +1280,37 @@ function adminView() {
           <button type="button" class="s" id="uReset">Reset</button>
         </div>
 
+        <div id="adminUserList"></div>
+      </div>`;// ----------------------------------------------------------------------------
+// ADMIN PANEL: MANAJEMEN & APPROVAL AKUN BARU (POP-UP MODAL)
+// ----------------------------------------------------------------------------
+function adminView() {
+  run(async () => {
+    const users = await api('users');
+    const pendingCount = users.filter(u => u.st === 'pending').length;
+
+    app.innerHTML = `
+      <div class="card">
+        <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:12px">
+          <div>
+            <h3 style="margin:0">Manajemen &amp; Persetujuan Akun</h3>
+            <small style="color:var(--muted)">Kelola akses pengguna, persetujuan pendaftaran, dan akun baru</small>
+          </div>
+          <div class="row" style="margin:0;align-items:center">
+            ${pendingCount ? `<span class="pill pill-pending">${pendingCount} MENUNGGU ACC</span>` : ''}
+            <button type="button" class="p" id="btnOpenAddUser" style="width:auto">
+              ${ICO.plus}<span>Tambah Akun Baru</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="search-bar" style="margin-bottom:0">
+          <input id="uSearch" placeholder="CARI NAMA, NIP, UNIT, ROLE, ATAU STATUS (AKTIF / PENDING)...">
+          <button type="button" class="s" id="uReset">Reset</button>
+        </div>
+      </div>
+
+      <div class="card">
         <div id="adminUserList"></div>
       </div>`;
 
@@ -1347,30 +1512,65 @@ function adminView() {
       renderUsers();
     };
 
-    $('#btnToggleAddUser').onclick = () => {
-      const box = $('#addUserBox');
-      const isHidden = box.hidden;
-      box.hidden = !isHidden;
-      $('#btnToggleAddUser').innerHTML = isHidden
-        ? `<span>Tutup Form</span>`
-        : `${ICO.plus}<span>Tambah Akun Baru</span>`;
-    };
+    $('#btnOpenAddUser').onclick = () => {
+      const ov = document.createElement('div');
+      ov.id = 'md';
+      ov.innerHTML = `
+        <div class="sheet">
+          <h3>Tambah Akun Pengguna Baru</h3>
+          <p style="font-size:12px;color:var(--muted)">
+            Admin mendefinisikan NIP, Nama, Unit/Division (wajib 3 huruf), Role, dan Password sementara.
+          </p>
 
-    $('#admNip').oninput = e => e.target.value = e.target.value.replace(/\s+/g, '').toUpperCase();
-    $('#admDiv').oninput = e => e.target.value = e.target.value.replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
+          <label>NIP (Tanpa Spasi) <span style="color:var(--red)">*</span>
+            <input id="admNip" placeholder="CONTOH: 583453" autocomplete="off">
+          </label>
 
-    $('#btnAddUser').onclick = () => run(async () => {
-      if (!/^[A-Z]{3}$/.test($('#admDiv').value)) throw new Error('Unit / Division harus tepat 3 huruf');
-      await api('admin_create_user', {
-        nip: $('#admNip').value.trim().toUpperCase(),
-        n: $('#admName').value.trim().toUpperCase(),
-        div: $('#admDiv').value.trim().toUpperCase(),
-        pw: $('#admTempPw').value,
-        r: $('#admRole').value
+          <label>Nama Lengkap <span style="color:var(--red)">*</span>
+            <input id="admName" placeholder="NAMA LENGKAP" autocomplete="off">
+          </label>
+
+          <label>Unit / Division (Wajib 3 Huruf) <span style="color:var(--red)">*</span>
+            <input id="admDiv" maxlength="3" placeholder="CONTOH: TBR / TBP" autocomplete="off">
+          </label>
+
+          <label>Role Akses <span style="color:var(--red)">*</span>
+            <select id="admRole">
+              <option value="inspector">SURVEILLANCE INSPECTOR (INPUT FINDING)</option>
+              <option value="responder">ACTION RESPONDER (TINDAK LANJUT)</option>
+              <option value="admin">ADMINISTRATOR</option>
+            </select>
+          </label>
+
+          <label>Password Sementara <span style="color:var(--red)">*</span>
+            <input id="admTempPw" placeholder="Masukkan password awal" autocomplete="off">
+          </label>
+
+          <div class="row" style="margin-top:14px">
+            <button type="button" class="s" id="cancelAddUser" style="flex:1">Batal</button>
+            <button type="button" class="p" id="btnAddUser" style="flex:1">Simpan Akun</button>
+          </div>
+        </div>`;
+      document.body.append(ov);
+
+      $('#admNip').oninput = e => e.target.value = e.target.value.replace(/\s+/g, '').toUpperCase();
+      $('#admDiv').oninput = e => e.target.value = e.target.value.replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
+      $('#cancelAddUser').onclick = () => ov.remove();
+
+      $('#btnAddUser').onclick = () => run(async () => {
+        if (!/^[A-Z]{3}$/.test($('#admDiv').value)) throw new Error('Unit / Division harus tepat 3 huruf');
+        await api('admin_create_user', {
+          nip: $('#admNip').value.trim().toUpperCase(),
+          n: $('#admName').value.trim().toUpperCase(),
+          div: $('#admDiv').value.trim().toUpperCase(),
+          pw: $('#admTempPw').value,
+          r: $('#admRole').value
+        });
+        ov.remove();
+        toast('Akun pengguna berhasil dibuat');
+        adminView();
       });
-      toast('Akun pengguna berhasil dibuat');
-      adminView();
-    });
+    };
   });
 }
 
