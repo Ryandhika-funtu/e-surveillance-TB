@@ -1,0 +1,780 @@
+const API = 'GANTI_DENGAN_URL_WEB_APP_APPS_SCRIPT_ANDA';
+
+const AREA_DEFAULTS = [
+  'Hangar 1 Line 1',
+  'Hangar 1 Line 2',
+  'Hangar 3 Line 1',
+  'Hangar 3 Line 2',
+  'Hangar 3 Line 3'
+];
+const ITEM_FINDINGS = ['System', 'Cabin', 'Structure', 'Non A/C'];
+
+const ICO = {
+  cam: `<svg class="ico" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>`,
+  gal: `<svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>`,
+  plus: `<svg class="ico" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
+  check: `<svg class="ico" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>`,
+  key: `<svg class="ico" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/></svg>`,
+  chart: `<svg class="ico ico-lg" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>`,
+  list: `<svg class="ico ico-lg" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/></svg>`,
+  admin: `<svg class="ico ico-lg" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`,
+  dl: `<svg class="ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`
+};
+
+const $ = s => document.querySelector(s);
+const app = $('#app');
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+
+let tok = localStorage.getItem('srv_tok');
+let me = JSON.parse(localStorage.getItem('srv_me') || 'null');
+let state = { findings: [], katMap: {}, uics: [], divs: [], calc: {} };
+let view = 'dash';
+let photoData = '';
+let selectedSubItem = '';
+
+function toast(m) {
+  const t = $('#ts');
+  t.textContent = m;
+  t.style.display = 'block';
+  clearTimeout(t.h);
+  t.h = setTimeout(() => t.style.display = 'none', 3200);
+}
+
+async function api(a, d = {}) {
+  if (window.google && google.script && google.script.run) {
+    return new Promise((res, rej) => {
+      google.script.run
+        .withSuccessHandler(j => j.ok ? res(j.d) : rej(new Error(j.e)))
+        .withFailureHandler(e => rej(new Error(e.message)))
+        .apiCall({ a, t: tok, d });
+    });
+  }
+  const r = await fetch(API, { method: 'POST', body: JSON.stringify({ a, t: tok, d }) });
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.e);
+  return j.d;
+}
+
+async function run(fn) {
+  $('#bz').classList.add('on');
+  try { return await fn(); } catch (e) { toast(e.message); } finally { $('#bz').classList.remove('on'); }
+}
+
+async function loadAll() {
+  state = await api('init_data');
+}
+
+function hdr() {
+  $('#who').textContent = me ? `${me.n} (${me.nip}) • Div: ${me.div || '-'}` : '';
+  if (!me) { $('#hb').innerHTML = ''; return; }
+  $('#hb').innerHTML = `
+    <div class="row" style="margin:0;gap:6px">
+      <button type="button" class="s" id="btnPasskey" title="Aktifkan Passkey / Biometrik">${ICO.key}<span>Passkey</span></button>
+      <button type="button" class="d" id="btnLogout">Keluar</button>
+    </div>`;
+
+  // Poin 11: Registrasi Passkey / Credential Management API
+  $('#btnPasskey').onclick = async () => {
+    try {
+      if (!window.PublicKeyCredential) throw new Error('Browser tidak mendukung Passkey');
+      const challenge = new Uint8Array(32);
+      crypto.getRandomValues(challenge);
+      const cred = await navigator.credentials.create({
+        publicKey: {
+          challenge,
+          rp: { name: 'e-Surveillance TB' },
+          user: {
+            id: new TextEncoder().encode(me.nip),
+            name: me.nip,
+            displayName: me.n
+          },
+          pubKeyCredParams: [{ alg: -7, type: 'public-key' }, { alg: -257, type: 'public-key' }],
+          authenticatorSelection: { userVerification: 'preferred' },
+          timeout: 60000
+        }
+      });
+      const credId = btoa(String.fromCharCode(...new Uint8Array(cred.rawId)));
+      await run(async () => {
+        await api('save_passkey', { credId });
+        localStorage.setItem('srv_pk_nip', me.nip);
+        localStorage.setItem('srv_pk_id', credId);
+        toast('Passkey berhasil didaftarkan di perangkat ini!');
+      });
+    } catch (e) {
+      toast('Gagal mendaftarkan Passkey: ' + e.message);
+    }
+  };
+
+  $('#btnLogout').onclick = () => {
+    tok = null; me = null;
+    localStorage.removeItem('srv_tok');
+    localStorage.removeItem('srv_me');
+    hdr(); nav(); authView();
+  };
+}
+
+function nav() {
+  $('#nav').innerHTML = me ? [
+    ['dash', ICO.chart, 'Dashboard'],
+    ['in', ICO.plus, 'Input Finding'],
+    ['list', ICO.list, 'Findings & Feedback'],
+    ...(me.r === 'admin' ? [['adm', ICO.admin, 'Admin']] : [])
+  ].map(([k, i, l]) => `<button class="${view === k ? 'on' : ''}" data-v="${k}">${i}<span>${l}</span></button>`).join('') : '';
+}
+$('#nav').onclick = e => { const b = e.target.closest('button'); if (b) go(b.dataset.v); };
+function go(v) {
+  view = v; nav();
+  ({ dash: dashView, in: inputView, list: listView, adm: adminView })[v]();
+}
+
+// ----------------------------------------------------------------------------
+// LOGIN, PASSKEY & FORCE CHANGE PASSWORD (POIN 10 & 11)
+// ----------------------------------------------------------------------------
+function authView() {
+  const savedPkNip = localStorage.getItem('srv_pk_nip');
+  const savedPkId = localStorage.getItem('srv_pk_id');
+
+  app.innerHTML = `
+    <div class="card" style="max-width:440px;margin:28px auto">
+      <h2>Masuk e-Surveillance TB</h2>
+      <form id="loginForm" autocomplete="on">
+        <label>Nopeg
+          <input id="nip" name="username" autocomplete="username" value="${esc(savedPkNip || '')}" required>
+        </label>
+        <label>Password
+          <input id="pw" name="password" type="password" autocomplete="current-password" required>
+        </label>
+        <button type="submit" class="p">Masuk</button>
+      </form>
+      ${savedPkNip && savedPkId ? `
+        <button type="button" class="s" id="btnLoginPk" style="width:100%;margin-top:10px;border-color:var(--blue)">
+          ${ICO.key}<span>Masuk Cepat dengan Passkey (${esc(savedPkNip)})</span>
+        </button>` : ''}
+    </div>`;
+
+  const afterAuth = async (res) => {
+    tok = res.t; me = res.u;
+    localStorage.setItem('srv_tok', tok);
+    localStorage.setItem('srv_me', JSON.stringify(me));
+    hdr();
+
+    // Poin 10: Jika user baru dibuat admin (password sementara), wajib ganti password
+    if (me.mustChange) {
+      forceChangePasswordView();
+      return;
+    }
+    await loadAll();
+    go('dash');
+  };
+
+  $('#loginForm').onsubmit = e => {
+    e.preventDefault();
+    run(async () => {
+      const res = await api('login', { nip: $('#nip').value.trim(), pw: $('#pw').value });
+      await afterAuth(res);
+    });
+  };
+
+  if ($('#btnLoginPk')) {
+    $('#btnLoginPk').onclick = async () => {
+      try {
+        const challenge = new Uint8Array(32);
+        crypto.getRandomValues(challenge);
+        await navigator.credentials.get({ publicKey: { challenge, userVerification: 'preferred' } });
+        await run(async () => {
+          const res = await api('passkey_login', { nip: savedPkNip, credId: savedPkId });
+          await afterAuth(res);
+        });
+      } catch (e) {
+        toast('Verifikasi Passkey dibatalkan');
+      }
+    };
+  }
+}
+
+function forceChangePasswordView() {
+  app.innerHTML = `
+    <div class="card" style="max-width:440px;margin:28px auto;border-top:4px solid var(--accent)">
+      <h3>Wajib Ganti Password Sementara</h3>
+      <p style="font-size:12.5px;color:var(--muted)">
+        Halo <b>${esc(me.n)}</b>, demi keamanan akun silakan buat password baru Anda sebelum melanjutkan.
+      </p>
+      <label>Password Baru (Min. 8 karakter, huruf + simbol)
+        <input id="newPw1" type="password" autocomplete="new-password">
+      </label>
+      <label>Konfirmasi Password Baru
+        <input id="newPw2" type="password" autocomplete="new-password">
+      </label>
+      <button type="button" class="p" id="btnSaveFirstPw">Simpan &amp; Lanjutkan</button>
+    </div>`;
+
+  $('#btnSaveFirstPw').onclick = () => run(async () => {
+    const p1 = $('#newPw1').value;
+    const p2 = $('#newPw2').value;
+    if (p1 !== p2) throw new Error('Konfirmasi password tidak cocok');
+    await api('chpw_first', { pw: p1 });
+    me.mustChange = false;
+    localStorage.setItem('srv_me', JSON.stringify(me));
+    await loadAll();
+    toast('Password berhasil diperbarui');
+    go('dash');
+  });
+}
+
+// ----------------------------------------------------------------------------
+// INPUT SURVEILLANCE FINDING (POIN 1 - 7)
+// ----------------------------------------------------------------------------
+function compressImage(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = e => {
+      const img = new Image();
+      img.onload = () => {
+        const max = 1280;
+        let w = img.width, h = img.height;
+        if (w > max || h > max) {
+          if (w > h) { h = Math.round(h * (max / w)); w = max; }
+          else { w = Math.round(w * (max / h)); h = max; }
+        }
+        const c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        c.getContext('2d').drawImage(img, 0, 0, w, h);
+        resolve(c.toDataURL('image/jpeg', 0.8));
+      };
+      img.onerror = reject;
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function inputView() {
+  photoData = '';
+  selectedSubItem = '';
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const katKeys = Object.keys(state.katMap);
+
+  app.innerHTML = `
+    <!-- Poin 7: Foto di awal sebelum penginputan data -->
+    <div class="card">
+      <h4><span>1. Foto Temuan (Wajib di Awal)</span></h4>
+      <input type="file" id="inpCam" accept="image/*" capture="environment" hidden>
+      <input type="file" id="inpGal" accept="image/*" hidden>
+      <div class="photo-box" id="photoBox"></div>
+    </div>
+
+    <div class="card">
+      <h4><span>2. Lokasi, Pesawat &amp; Jadwal</span></h4>
+      <label>Tanggal Surveillance (Due Date otomatis H+1)
+        <input id="f_sdate" type="date" value="${todayIso}">
+        <small id="duePreview" style="color:var(--blue);font-weight:700;display:block;margin-top:4px"></small>
+      </label>
+
+      <!-- Poin 3: Area default & Detail Area bisa diketik -->
+      <label>Area <span style="color:var(--red)">*</span>
+        <select id="f_area">
+          ${AREA_DEFAULTS.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('')}
+        </select>
+      </label>
+      <label>Detail Area (Ketik lokasi spesifik)
+        <input id="f_darea" type="text" placeholder="Contoh: ZONE 200 / STATION 1450 / CABIN FWD">
+      </label>
+
+      <!-- Poin 2: Maksimal karakter A/C Reg sepanjang 9 karakter -->
+      <label>A/C Reg (Maks. 9 Karakter) <span style="color:var(--red)">*</span>
+        <input id="f_ac" type="text" maxlength="9" placeholder="Contoh: PK-GIA / ER-JAI" style="text-transform:uppercase">
+      </label>
+
+      <!-- Poin 6: Item Finding default System, Cabin, Structure, Non A/C -->
+      <label>Item Finding <span style="color:var(--red)">*</span>
+        <select id="f_item">
+          ${ITEM_FINDINGS.map(it => `<option value="${esc(it)}">${esc(it)}</option>`).join('')}
+        </select>
+      </label>
+    </div>
+
+    <!-- Poin 1: Dropdown Berantai dari Sheet (Unique Kolom A -> Tabel View Kolom B dengan Warna Berbeda) -->
+    <div class="card">
+      <h4><span>3. Kategori &amp; Checklist (Dropdown Berantai)</span></h4>
+      <label>Pilih Kategori (Kolom A) <span style="color:var(--red)">*</span>
+        <select id="f_kat">
+          <option value="">-- Pilih Kategori --</option>
+          ${katKeys.map((k, idx) => `<option value="${esc(k)}" data-idx="${idx}">${esc(k)}</option>`).join('')}
+        </select>
+      </label>
+      <div id="katTableContainer"></div>
+    </div>
+
+    <!-- Poin 4: UIC & Division Dropdown + tombol tambah (+) tanpa duplikasi & spasi -->
+    <div class="card">
+      <h4><span>4. Detail Temuan, UIC &amp; Division</span></h4>
+      <label>Deskripsi Temuan
+        <textarea id="f_desc" rows="3" placeholder="Jelaskan kondisi temuan di lapangan..."></textarea>
+      </label>
+
+      <label>UIC (Unit yang Dituju) <span style="color:var(--red)">*</span>
+        <div class="row" style="margin-bottom:0">
+          <select id="f_uic">
+            <option value="">-- Pilih UIC --</option>
+            ${state.uics.map(u => `<option value="${esc(u)}">${esc(u)}</option>`).join('')}
+          </select>
+          <button type="button" class="s" id="addUicBtn" title="Tambah UIC Baru">${ICO.plus}</button>
+        </div>
+      </label>
+
+      <label>Division (Bidang) <span style="color:var(--red)">*</span>
+        <div class="row" style="margin-bottom:0">
+          <select id="f_div">
+            <option value="">-- Pilih Division --</option>
+            ${state.divs.map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join('')}
+          </select>
+          <button type="button" class="s" id="addDivBtn" title="Tambah Division Baru">${ICO.plus}</button>
+        </div>
+      </label>
+
+      <button type="button" class="p" id="btnSaveFinding" style="margin-top:12px">Simpan Surveillance Finding</button>
+    </div>`;
+
+  // Render Foto Widget
+  const renderPhoto = () => {
+    $('#photoBox').innerHTML = photoData
+      ? `<div class="photo-preview"><img src="${photoData}"></div>
+         <div class="photo-actions" style="margin-top:8px">
+           <button type="button" class="s" id="btnCam">${ICO.cam}<span>Foto Ulang</span></button>
+           <button type="button" class="d" id="btnDelP">Hapus</button>
+         </div>`
+      : `<div class="photo-actions">
+           <button type="button" class="s" id="btnCam">${ICO.cam}<span>Ambil Foto</span></button>
+           <button type="button" class="s" id="btnGal">${ICO.gal}<span>Upload Galeri</span></button>
+         </div>
+         <small style="display:block;margin-top:8px;color:var(--muted)">Ambil foto langsung dari kamera atau upload dari galeri sebelum mengisi data.</small>`;
+    $('#btnCam').onclick = () => $('#inpCam').click();
+    if ($('#btnGal')) $('#btnGal').onclick = () => $('#inpGal').click();
+    if ($('#btnDelP')) $('#btnDelP').onclick = () => { photoData = ''; renderPhoto(); };
+  };
+  renderPhoto();
+
+  const onFile = async e => {
+    const f = e.target.files[0];
+    if (!f) return;
+    photoData = await compressImage(f);
+    renderPhoto();
+  };
+  $('#inpCam').onchange = onFile;
+  $('#inpGal').onchange = onFile;
+
+  // Poin 5: Preview Due Date H+1
+  const updateDuePreview = () => {
+    const val = $('#f_sdate').value;
+    if (!val) return;
+    const d = new Date(val);
+    d.setDate(d.getDate() + 1);
+    $('#duePreview').textContent = 'Target Due Date (H+1): ' + d.toISOString().slice(0, 10);
+  };
+  updateDuePreview();
+  $('#f_sdate').onchange = updateDuePreview;
+
+  // Poin 2: Enforcement A/C Reg maks 9 karakter tanpa spasi
+  $('#f_ac').oninput = e => {
+    e.target.value = e.target.value.replace(/\s+/g, '').toUpperCase().slice(0, 9);
+  };
+
+  // Poin 1: Event Dropdown Berantai & Warna Tabel per Unique Kolom A
+  $('#f_kat').onchange = e => {
+    const katVal = e.target.value;
+    const idx = katKeys.indexOf(katVal);
+    selectedSubItem = '';
+    const box = $('#katTableContainer');
+    if (!katVal || !state.katMap[katVal]) {
+      box.innerHTML = '';
+      return;
+    }
+    const themeCls = 'kat-theme-' + (Math.max(0, idx) % 5);
+    const rows = state.katMap[katVal];
+    box.innerHTML = `
+      <div style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:4px">
+        Klik salah satu item checklist (${esc(katVal)}) pada tabel di bawah:
+      </div>
+      <div class="kat-tbl-wrap ${themeCls}">
+        <table class="kat-tbl">
+          <thead><tr><th style="width:40px">No</th><th>Item Checklist (${esc(katVal)})</th></tr></thead>
+          <tbody>
+            ${rows.map((itemB, i) => `
+              <tr data-sub="${esc(itemB)}">
+                <td>${i + 1}</td>
+                <td>${esc(itemB)}</td>
+              </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>`;
+
+    box.querySelectorAll('tbody tr').forEach(tr => {
+      tr.onclick = () => {
+        box.querySelectorAll('tbody tr').forEach(r => r.classList.remove('sel-sub'));
+        tr.classList.add('sel-sub');
+        selectedSubItem = tr.dataset.sub;
+        toast('Checklist terpilih: ' + selectedSubItem);
+      };
+    });
+  };
+
+  // Poin 4: Tambah UIC / Division tanpa spasi & tanpa duplikasi
+  const promptAddMaster = (type, label, selectEl) => {
+    const ov = document.createElement('div');
+    ov.id = 'subMd';
+    ov.innerHTML = `
+      <div class="sub-box">
+        <h3>Tambah ${label} Baru</h3>
+        <p style="font-size:12px;color:var(--muted)">Spasi akan dihapus otomatis dan dicegah dari duplikasi.</p>
+        <input id="newMasterInp" placeholder="Contoh: TBR / TBP / QUALITY" autocomplete="off">
+        <div class="row" style="margin-top:12px">
+          <button type="button" class="s" id="cancelM" style="flex:1">Batal</button>
+          <button type="button" class="p" id="saveM" style="flex:1">Simpan</button>
+        </div>
+      </div>`;
+    document.body.append(ov);
+    $('#newMasterInp').oninput = e => { e.target.value = e.target.value.replace(/\s+/g, '').toUpperCase(); };
+    $('#cancelM').onclick = () => ov.remove();
+    $('#saveM').onclick = () => run(async () => {
+      const clean = $('#newMasterInp').value.replace(/\s+/g, '').toUpperCase();
+      if (!clean) throw new Error(label + ' wajib diisi');
+      const updatedList = await api('add_master', { type, val: clean });
+      if (type === 'uic') state.uics = updatedList;
+      else state.divs = updatedList;
+
+      selectEl.innerHTML = `<option value="">-- Pilih ${label} --</option>` +
+        updatedList.map(x => `<option value="${esc(x)}" ${x === clean ? 'selected' : ''}>${esc(x)}</option>`).join('');
+      ov.remove();
+      toast(`${label} "${clean}" tersimpan`);
+    });
+  };
+
+  $('#addUicBtn').onclick = () => promptAddMaster('uic', 'UIC', $('#f_uic'));
+  $('#addDivBtn').onclick = () => promptAddMaster('div', 'Division', $('#f_div'));
+
+  // Simpan Finding
+  $('#btnSaveFinding').onclick = () => run(async () => {
+    if (!photoData) throw new Error('Foto finding wajib diambil/diupload di bagian awal');
+    if (!$('#f_kat').value || !selectedSubItem) throw new Error('Pilih Kategori dan klik item checklist pada tabel');
+    const res = await api('save_finding', {
+      photo: photoData,
+      sdate: $('#f_sdate').value,
+      area: $('#f_area').value,
+      darea: $('#f_darea').value,
+      ac: $('#f_ac').value,
+      item: $('#f_item').value,
+      kat: $('#f_kat').value,
+      sub: selectedSubItem,
+      desc: $('#f_desc').value,
+      uic: $('#f_uic').value,
+      div: $('#f_div').value
+    });
+    await loadAll();
+    toast(`Finding ${res.id} tersimpan (Due Date: ${res.ddate})`);
+    go('list');
+  });
+}
+
+// ----------------------------------------------------------------------------
+// LIST FINDINGS & MULTI-SELECT BATCH FEEDBACK (POIN 8 & 13)
+// ----------------------------------------------------------------------------
+function listView() {
+  const selectedIds = new Set();
+
+  app.innerHTML = `
+    <div class="card">
+      <div class="row">
+        <input id="qSearch" placeholder="Cari ID / A/C Reg / Area / UIC / Division...">
+        <select id="fStatus" style="max-width:150px">
+          <option value="">Semua Status</option>
+          <option value="OPEN">OPEN</option>
+          <option value="CLOSED">CLOSED</option>
+        </select>
+      </div>
+      <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:0">
+        <button type="button" class="p" id="btnBatchFb" disabled style="width:auto">
+          ${ICO.check}<span id="lblBatchFb">Jawab Feedback Terpilih (0)</span>
+        </button>
+        <div class="row" style="margin:0">
+          <button type="button" class="ex" id="expXlsx">${ICO.dl}<span>Excel</span></button>
+          <button type="button" class="s" id="expPdf">${ICO.dl}<span>PDF</span></button>
+        </div>
+      </div>
+    </div>
+    <div id="findingList"></div>`;
+
+  const renderList = () => {
+    const q = $('#qSearch').value.toLowerCase();
+    const st = $('#fStatus').value;
+    const filtered = state.findings.filter(f =>
+      (!st || f.status === st) &&
+      (!q || [f.id, f.ac, f.area, f.darea, f.kat, f.sub, f.uic, f.div, f.desc].join(' ').toLowerCase().includes(q))
+    );
+
+    $('#findingList').innerHTML = filtered.length ? filtered.map(f => `
+      <div class="item ${f.status === 'CLOSED' ? 'closed' : ''}">
+        <div class="row" style="justify-content:space-between;align-items:center">
+          <label style="display:inline-flex;align-items:center;gap:8px;margin:0;cursor:pointer">
+            ${f.status === 'OPEN' ? `<input type="checkbox" class="sel-f" data-id="${esc(f.id)}" ${selectedIds.has(f.id) ? 'checked' : ''} style="width:18px;height:18px;margin:0">` : ''}
+            <b>${esc(f.id)}</b> &bull; <span style="color:var(--blue)">${esc(f.ac || '-')}</span>
+          </label>
+          <span class="badge ${f.status === 'CLOSED' ? 'ok' : ''}">${esc(f.status)}</span>
+        </div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:6px">
+          <b>${esc(f.area)}</b> (${esc(f.darea || '-')}) | Item: <b>${esc(f.item)}</b> | Due: <b>${esc(f.ddate)}</b>
+        </div>
+        <div style="font-weight:600;margin-bottom:4px">${esc(f.kat)} &rarr; ${esc(f.sub)}</div>
+        <div style="font-size:13px;margin-bottom:8px">${esc(f.desc || '-')}</div>
+        <div style="font-size:12px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px">
+          <span>UIC: <b>${esc(f.uic)}</b> | Div: <b>${esc(f.div)}</b></span>
+          ${f.photo ? `<a href="${esc(f.photo)}" target="_blank">Lihat Foto Finding</a>` : ''}
+        </div>
+        ${f.status === 'CLOSED' ? `
+          <div style="margin-top:8px;padding:8px;background:#ecfdf5;border-radius:8px;font-size:12px">
+            <b>Feedback (${esc(f.fbby)}):</b> ${esc(f.fb)}
+            ${f.fbphoto ? ` &bull; <a href="${esc(f.fbphoto)}" target="_blank">Foto Feedback</a>` : ''}
+          </div>` : ''}
+      </div>`).join('') : '<div class="card">Tidak ada data finding.</div>';
+
+    // Poin 13: Multi-select untuk 1 feedback
+    $('#findingList').querySelectorAll('.sel-f').forEach(chk => {
+      chk.onchange = e => {
+        if (e.target.checked) selectedIds.add(chk.dataset.id);
+        else selectedIds.delete(chk.dataset.id);
+        $('#btnBatchFb').disabled = selectedIds.size === 0;
+        $('#lblBatchFb').textContent = `Jawab Feedback Terpilih (${selectedIds.size})`;
+      };
+    });
+  };
+
+  renderList();
+  $('#qSearch').oninput = renderList;
+  $('#fStatus').onchange = renderList;
+
+  // Modal Batch Feedback (Poin 8: Division auto-fill dari profil user, namun bisa diubah manual)
+  $('#btnBatchFb').onclick = () => {
+    const ids = Array.from(selectedIds);
+    let fbPhoto = '';
+    const ov = document.createElement('div');
+    ov.id = 'md';
+    ov.innerHTML = `
+      <div class="sheet">
+        <h3>Input Feedback (${ids.length} Finding Terpilih)</h3>
+        <p style="font-size:12px;color:var(--muted)">ID: <b>${esc(ids.join(', '))}</b></p>
+
+        <!-- Poin 8: Auto-filled dari Division User, bisa diubah manual -->
+        <label>Division Penjawab (Auto dari Profil User, dapat diubah manual)
+          <select id="fbDivSel">
+            ${Array.from(new Set([me.div, ...state.divs].filter(Boolean))).map(d =>
+              `<option value="${esc(d)}" ${d === me.div ? 'selected' : ''}>${esc(d)}</option>`
+            ).join('')}
+          </select>
+        </label>
+
+        <label>Corrective Action / Feedback <span style="color:var(--red)">*</span>
+          <textarea id="fbText" rows="3" placeholder="Tuliskan tindakan perbaikan untuk seluruh item terpilih..."></textarea>
+        </label>
+
+        <label>Foto Bukti Perbaikan (Opsional)
+          <input type="file" id="fbFile" accept="image/*" capture="environment">
+        </label>
+
+        <div class="row" style="margin-top:14px">
+          <button type="button" class="s" id="closeFb" style="flex:1">Batal</button>
+          <button type="button" class="p" id="submitFb" style="flex:1">Simpan &amp; Close (${ids.length})</button>
+        </div>
+      </div>`;
+    document.body.append(ov);
+
+    $('#fbFile').onchange = async e => {
+      if (e.target.files[0]) fbPhoto = await compressImage(e.target.files[0]);
+    };
+    $('#closeFb').onclick = () => ov.remove();
+    $('#submitFb').onclick = () => run(async () => {
+      await api('submit_feedback', {
+        ids,
+        div: $('#fbDivSel').value,
+        fb: $('#fbText').value,
+        fbphoto: fbPhoto
+      });
+      await loadAll();
+      ov.remove();
+      toast(`${ids.length} finding berhasil di-CLOSE`);
+      listView();
+    });
+  };
+
+  // Poin 12: Export Excel & PDF lengkap dengan Chart Dashboard
+  const doExport = fmt => run(async () => {
+    const res = await api('export', { fmt });
+    const bin = atob(res.base64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bytes], { type: res.mimeType }));
+    a.download = res.fileName;
+    a.click();
+    toast('Export ' + fmt.toUpperCase() + ' berhasil diunduh');
+  });
+  $('#expXlsx').onclick = () => doExport('xlsx');
+  $('#expPdf').onclick = () => doExport('pdf');
+}
+
+// ----------------------------------------------------------------------------
+// DASHBOARD & CALC_DATA (POIN 9 & 12)
+// ----------------------------------------------------------------------------
+function dashView() {
+  const c = state.calc;
+  const f = state.findings;
+
+  app.innerHTML = `
+    <div class="row" style="justify-content:space-between;align-items:center">
+      <h3 style="margin:0">Dashboard e-Surveillance TB</h3>
+      <div class="row" style="margin:0">
+        <button type="button" class="ex" id="dashXlsx">${ICO.dl}<span>Export Excel</span></button>
+        <button type="button" class="p" id="dashPdf" style="width:auto">${ICO.dl}<span>Export PDF</span></button>
+      </div>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi-card"><small>Total Findings</small><div class="kpi-val">${esc(c['Total Findings'] || f.length)}</div></div>
+      <div class="kpi-card" style="border-top-color:var(--red)"><small>Open</small><div class="kpi-val" style="color:var(--red)">${esc(c['Open Findings'] || 0)}</div></div>
+      <div class="kpi-card" style="border-top-color:var(--green)"><small>Closed</small><div class="kpi-val" style="color:var(--green)">${esc(c['Closed Findings'] || 0)}</div></div>
+      <div class="kpi-card" style="border-top-color:var(--accent)"><small>Closure Rate</small><div class="kpi-val">${esc(c['Closure Rate (%)'] || 0)}%</div></div>
+    </div>
+
+    <div class="chart-grid">
+      <div class="card"><h4>Status Finding</h4><canvas id="chStatus" height="210"></canvas></div>
+      <div class="card"><h4>Finding per Area</h4><canvas id="chArea" height="210"></canvas></div>
+      <div class="card"><h4>Item Finding (System/Cabin/Structure/Non A/C)</h4><canvas id="chItem" height="210"></canvas></div>
+      <div class="card"><h4>Top UIC</h4><canvas id="chUic" height="210"></canvas></div>
+    </div>`;
+
+  const groupCount = key => {
+    const m = {};
+    f.forEach(x => { const k = x[key] || 'LAINNYA'; m[k] = (m[k] || 0) + 1; });
+    return m;
+  };
+
+  new Chart($('#chStatus'), {
+    type: 'doughnut',
+    data: {
+      labels: ['OPEN', 'CLOSED'],
+      datasets: [{ data: [+(c['Open Findings'] || 0), +(c['Closed Findings'] || 0)], backgroundColor: ['#dc2626', '#16a34a'] }]
+    }
+  });
+
+  const areaM = groupCount('area');
+  new Chart($('#chArea'), {
+    type: 'bar',
+    data: { labels: Object.keys(areaM), datasets: [{ label: 'Findings', data: Object.values(areaM), backgroundColor: '#0d9488' }] },
+    options: { plugins: { legend: { display: false } } }
+  });
+
+  const itemM = groupCount('item');
+  new Chart($('#chItem'), {
+    type: 'bar',
+    data: { labels: Object.keys(itemM), datasets: [{ label: 'Findings', data: Object.values(itemM), backgroundColor: '#f59e0b' }] },
+    options: { plugins: { legend: { display: false } } }
+  });
+
+  const uicM = groupCount('uic');
+  new Chart($('#chUic'), {
+    type: 'bar',
+    data: { labels: Object.keys(uicM), datasets: [{ label: 'Findings', data: Object.values(uicM), backgroundColor: '#064e3b' }] },
+    options: { indexAxis: 'y', plugins: { legend: { display: false } } }
+  });
+
+  const exportDash = fmt => run(async () => {
+    const res = await api('export', { fmt });
+    const bin = atob(res.base64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bytes], { type: res.mimeType }));
+    a.download = res.fileName;
+    a.click();
+    toast('File ' + res.fileName + ' berhasil diunduh');
+  });
+  $('#dashXlsx').onclick = () => exportDash('xlsx');
+  $('#dashPdf').onclick = () => exportDash('pdf');
+}
+
+// ----------------------------------------------------------------------------
+// ADMIN PANEL: BUAT USER DENGAN PASSWORD SEMENTARA (POIN 10)
+// ----------------------------------------------------------------------------
+function adminView() {
+  run(async () => {
+    const users = await api('users');
+    app.innerHTML = `
+      <div class="card">
+        <h3>Tambah User Baru (Admin)</h3>
+        <p style="font-size:12px;color:var(--muted)">
+          Admin hanya mendefinisikan Nopeg, Nama, Division, dan Password sementara. User akan otomatis diminta mengganti password saat pertama kali login.
+        </p>
+        <div class="row">
+          <input id="admNip" placeholder="Nopeg (tanpa spasi)">
+          <input id="admName" placeholder="Nama Lengkap">
+        </div>
+        <div class="row">
+          <input id="admDiv" placeholder="Unit / Division (mis: TBR)">
+          <input id="admTempPw" placeholder="Password Sementara">
+        </div>
+        <div class="row">
+          <select id="admRole">
+            <option value="user">User Biasa</option>
+            <option value="admin">Admin</option>
+          </select>
+          <button type="button" class="p" id="btnAddUser">Buat Akun User</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Daftar Pengguna (${users.length})</h3>
+        ${users.map(u => `
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--border)">
+            <div>
+              <b>${esc(u.n)}</b> (${esc(u.nip)}) &bull; Div: <b>${esc(u.div || '-')}</b>
+              <small style="display:block;color:var(--muted)">
+                Role: ${esc(u.r.toUpperCase())} ${u.mustChange ? '• <span style="color:#b45309;font-weight:700">Menunggu Ganti Password</span>' : ''}
+              </small>
+            </div>
+            <button type="button" class="d" data-del="${esc(u.nip)}">Hapus</button>
+          </div>`).join('')}
+      </div>`;
+
+    $('#admNip').oninput = e => e.target.value = e.target.value.replace(/\s+/g, '').toUpperCase();
+    $('#admDiv').oninput = e => e.target.value = e.target.value.replace(/\s+/g, '').toUpperCase();
+
+    $('#btnAddUser').onclick = () => run(async () => {
+      await api('admin_create_user', {
+        nip: $('#admNip').value,
+        n: $('#admName').value,
+        div: $('#admDiv').value,
+        pw: $('#admTempPw').value,
+        r: $('#admRole').value
+      });
+      toast('Akun user berhasil dibuat');
+      adminView();
+    });
+
+    app.querySelectorAll('button[data-del]').forEach(btn => {
+      btn.onclick = () => run(async () => {
+        await api('del_user', { nip: btn.dataset.del });
+        toast('User dihapus');
+        adminView();
+      });
+    });
+  });
+}
+
+// Init App
+(async () => {
+  hdr();
+  if (!tok || !me) { authView(); return; }
+  if (me.mustChange) { forceChangePasswordView(); return; }
+  await run(async () => {
+    await loadAll();
+    go('dash');
+  });
+})();
