@@ -1062,10 +1062,10 @@ function dashView() {
                         <span style="font-size:12px">${esc(f.area)}</span><br>
                         <small style="color:var(--muted)">${esc(f.darea || '-')}</small>
                       </td>
-                      <td style="max-width:260px">
-                        <div style="font-weight:700;font-size:12px">${esc(f.kat)} &rarr; ${esc(f.sub)}</div>
-                        <div style="font-size:11.5px;color:#334155;margin-top:2px">${esc(f.desc || '-')}</div>
-                        <small style="color:var(--muted)">Inspector: ${esc(f.cby || '-')}</small>
+                      <td style="max-width:260px;overflow-wrap:anywhere;word-break:break-word">
+                        <div style="font-weight:700;font-size:12px;line-height:1.35">${esc(f.kat)} &rarr; ${esc(f.sub)}</div>
+                        <div style="font-size:11.5px;color:#334155;margin-top:3px;line-height:1.35">${esc(f.desc || '-')}</div>
+                        <small style="display:block;margin-top:2px;color:var(--muted)">Inspector: ${esc(f.cby || '-')}</small>
                       </td>
                       <td><b>${esc(f.uic)}</b></td>
                       <td>
