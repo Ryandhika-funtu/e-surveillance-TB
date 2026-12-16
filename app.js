@@ -22,7 +22,8 @@ const ICO = {
   chart: `<svg class="ico ico-lg" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>`,
   list: `<svg class="ico ico-lg" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/></svg>`,
   admin: `<svg class="ico ico-lg" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`,
-  dl: `<svg class="ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`
+  dl: `<svg class="ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
+  login: `<svg class="ico" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>`
 };
 
 if (window.Chart && window.ChartDataLabels) {
@@ -33,6 +34,37 @@ const $ = s => document.querySelector(s);
 const app = $('#app');
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const isDesktop = () => window.innerWidth >= 900;
+
+const EN_MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+const DAY_NAMES = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+
+function parseIsoDate(str) {
+  const s = String(str || '').trim().toUpperCase();
+  if (!s) return '';
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  const m = s.match(/^(\d{1,2})\s+([A-Z]{3})\s+(\d{4})/);
+  if (m) {
+    const idx = EN_MONTHS.indexOf(m[2]);
+    if (idx >= 0) {
+      return `${m[3]}-${String(idx + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    }
+  }
+  const d = new Date(s);
+  if (!isNaN(d.getTime())) return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+  return '';
+}
+
+function fmtDateEn(val) {
+  const iso = parseIsoDate(val);
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return String(val || '-');
+  const [y, m, d] = iso.split('-');
+  const mon = EN_MONTHS[Number(m) - 1] || m;
+  return `${d} ${mon} ${y}`;
+}
+
+function todayWibStr() {
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+}
 
 // Global Auto-UPPERCASE untuk semua input & textarea selain password/date/file
 document.addEventListener('input', e => {
@@ -55,10 +87,6 @@ let state = { findings: [], katMap: {}, uics: [], divs: [], calc: {} };
 let view = 'dash';
 let photoData = '';
 let selectedSubItem = '';
-
-function todayWibStr() {
-  return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
-}
 
 function toast(m) {
   const t = $('#ts');
@@ -102,47 +130,55 @@ function doLogout() {
   localStorage.removeItem('srv_tok');
   localStorage.removeItem('srv_me');
   hdr();
-  nav();
-  authView();
+  go('dash');
+  toast('Anda keluar ke mode View Only');
 }
 
 function hdr() {
-  const roleTxt = me ? (ROLE_LABELS[me.r] || me.r.toUpperCase()) : '';
-  document.body.classList.toggle('has-auth', Boolean(me));
+  const roleTxt = me ? (ROLE_LABELS[me.r] || me.r.toUpperCase()) : 'PUBLIC VIEW ONLY';
+  document.body.classList.add('has-shell');
 
   // Mobile Header
-  $('#who').textContent = me ? `${me.n} (${me.nip}) • ${roleTxt} (${me.div || '-'})` : '';
+  $('#who').textContent = me
+    ? `${me.n} (${me.nip}) • ${roleTxt} (${me.div || '-'})`
+    : 'Mode View Only • Login untuk Input / Tindak Lanjut';
+
   if (!me) {
-    $('#hb').innerHTML = '';
-    $('#sidebar').hidden = true;
-    return;
+    $('#hb').innerHTML = `<button type="button" class="p" id="btnLoginTop" style="width:auto;padding:7px 12px">${ICO.login}<span>Login</span></button>`;
+    $('#btnLoginTop').onclick = () => authModal();
+  } else {
+    $('#hb').innerHTML = `<button type="button" class="d" id="btnLogout">Keluar</button>`;
+    $('#btnLogout').onclick = doLogout;
   }
-  $('#hb').innerHTML = `<button type="button" class="d" id="btnLogout">Keluar</button>`;
-  $('#btnLogout').onclick = doLogout;
 
   // Desktop Sidebar
   $('#sidebar').hidden = false;
-  $('#sbUser').innerHTML = `
-    <b>${esc(me.n)}</b>
-    <span>NIP: ${esc(me.nip)} &bull; DIV: ${esc(me.div || '-')}</span>
-    <span style="color:#5EEAD4;font-weight:700;margin-top:3px">${esc(roleTxt)}</span>
-  `;
-  $('#sbFoot').innerHTML = `<button type="button" id="btnLogoutSb">Keluar Aplikasi</button>`;
-  $('#btnLogoutSb').onclick = doLogout;
+  if (!me) {
+    $('#sbUser').innerHTML = `
+      <b>TAMU (VIEW ONLY)</b>
+      <span>Akses baca Dashboard &amp; Findings</span>
+      <span style="color:#FCD34D;font-weight:700;margin-top:3px">Login diperlukan untuk mengisi data</span>
+    `;
+    $('#sbFoot').innerHTML = `<button type="button" class="sb-login-btn" id="btnLoginSb">${ICO.login}<span>Login / Daftar Akun</span></button>`;
+    $('#btnLoginSb').onclick = () => authModal();
+  } else {
+    $('#sbUser').innerHTML = `
+      <b>${esc(me.n)}</b>
+      <span>NIP: ${esc(me.nip)} &bull; DIV: ${esc(me.div || '-')}</span>
+      <span style="color:#5EEAD4;font-weight:700;margin-top:3px">${esc(roleTxt)}</span>
+    `;
+    $('#sbFoot').innerHTML = `<button type="button" class="sb-logout-btn" id="btnLogoutSb">Keluar Aplikasi</button>`;
+    $('#btnLogoutSb').onclick = doLogout;
+  }
 }
 
 function nav() {
-  if (!me) {
-    $('#nav').innerHTML = '';
-    $('#sbNav').innerHTML = '';
-    return;
-  }
-  const canInput = me.r === 'admin' || me.r === 'inspector';
+  const canInput = !me || me.r === 'admin' || me.r === 'inspector';
   const items = [
     ['dash', ICO.chart, 'Dashboard'],
     ...(canInput ? [['in', ICO.plus, 'Input Finding']] : []),
     ['list', ICO.list, 'Findings & Feedback'],
-    ...(me.r === 'admin' ? [['adm', ICO.admin, 'Admin & Akun']] : [])
+    ...(me && me.r === 'admin' ? [['adm', ICO.admin, 'Admin & Akun']] : [])
   ];
   const html = items.map(([k, i, l]) =>
     `<button type="button" class="${view === k ? 'on' : ''}" data-v="${k}">${i}<span>${l}</span></button>`
@@ -156,27 +192,49 @@ $('#nav').onclick = e => { const b = e.target.closest('button'); if (b) go(b.dat
 $('#sbNav').onclick = e => { const b = e.target.closest('button'); if (b) go(b.dataset.v); };
 
 function go(v) {
+  if (v === 'in') {
+    if (!me) {
+      authModal('Silakan login sebagai Surveillance Inspector untuk menginput finding.', () => go('in'));
+      return;
+    }
+    if (me.r !== 'admin' && me.r !== 'inspector') {
+      toast('Akses ditolak: Hanya Surveillance Inspector yang dapat menginput finding');
+      return;
+    }
+  }
+  if (v === 'adm' && (!me || me.r !== 'admin')) {
+    toast('Khusus Administrator');
+    return;
+  }
   view = v;
   nav();
   ({ dash: dashView, in: inputView, list: listView, adm: adminView })[v]();
 }
 
 // ----------------------------------------------------------------------------
-// LOGIN, REGISTER & FORCE CHANGE PASSWORD
+// LOGIN, REGISTER & FORCE CHANGE PASSWORD (POP-UP MODAL)
 // ----------------------------------------------------------------------------
-function authView() {
+function authModal(noticeMsg = '', onSuccess = null) {
+  const prev = $('#authMd');
+  if (prev) prev.remove();
+
   let mode = 'login';
+  const ov = document.createElement('div');
+  ov.id = 'authMd';
+  document.body.append(ov);
 
   const renderAuth = () => {
-    app.innerHTML = `
-      <div class="card" style="max-width:440px;margin:28px auto">
-        <div class="row" style="margin-bottom:16px;background:var(--bg);padding:4px;border-radius:10px">
+    ov.innerHTML = `
+      <div class="sheet" style="max-width:440px">
+        <div class="row" style="margin-bottom:14px;background:var(--bg);padding:4px;border-radius:10px">
           <button type="button" id="tabLogin" style="flex:1;${mode === 'login' ? 'background:#fff;box-shadow:var(--shadow-sm);color:var(--navy)' : 'background:transparent;color:var(--muted)'}">Masuk</button>
           <button type="button" id="tabReg" style="flex:1;${mode === 'reg' ? 'background:#fff;box-shadow:var(--shadow-sm);color:var(--navy)' : 'background:transparent;color:var(--muted)'}">Daftar Akun</button>
         </div>
 
+        ${noticeMsg ? `<div style="background:var(--amber-soft);color:#92400E;padding:9px 12px;border-radius:8px;font-size:12px;font-weight:600;margin-bottom:12px">${esc(noticeMsg)}</div>` : ''}
+
         ${mode === 'login' ? `
-          <h2>Masuk e-Surveillance TB</h2>
+          <h3>Masuk e-Surveillance TB</h3>
           <form id="loginForm" method="post" action="#login" autocomplete="on">
             <label>NIP (Nopeg)
               <input id="nip" name="username" autocomplete="username" placeholder="MASUKKAN NIP" required>
@@ -184,10 +242,13 @@ function authView() {
             <label>Password
               <input id="pw" name="password" type="password" autocomplete="current-password" placeholder="Masukkan Password" required>
             </label>
-            <button type="submit" class="p">Masuk</button>
+            <div class="row" style="margin-top:14px;margin-bottom:0">
+              <button type="button" class="s" id="closeAuth" style="flex:1">Batal</button>
+              <button type="submit" class="p" style="flex:1">Masuk</button>
+            </div>
           </form>
         ` : `
-          <h2>Registrasi Akun Baru</h2>
+          <h3>Registrasi Akun Baru</h3>
           <p style="font-size:12px;color:var(--muted);margin-top:-6px;margin-bottom:12px">
             Akun baru memerlukan persetujuan (ACC) Admin sebelum dapat digunakan untuk masuk.
           </p>
@@ -214,13 +275,17 @@ function authView() {
             <label>Konfirmasi Password <span style="color:var(--red)">*</span>
               <input id="rPw2" type="password" autocomplete="new-password" required>
             </label>
-            <button type="submit" class="p">Kirim Pendaftaran</button>
+            <div class="row" style="margin-top:14px;margin-bottom:0">
+              <button type="button" class="s" id="closeAuth" style="flex:1">Batal</button>
+              <button type="submit" class="p" style="flex:1">Kirim Pendaftaran</button>
+            </div>
           </form>
         `}
       </div>`;
 
     $('#tabLogin').onclick = () => { mode = 'login'; renderAuth(); };
     $('#tabReg').onclick = () => { mode = 'reg'; renderAuth(); };
+    $('#closeAuth').onclick = () => ov.remove();
 
     if (mode === 'login') {
       $('#loginForm').onsubmit = e => {
@@ -240,13 +305,20 @@ function authView() {
             }
           } catch (err) {}
 
-          tok = res.t; me = res.u;
+          tok = res.t;
+          me = res.u;
           localStorage.setItem('srv_tok', tok);
           localStorage.setItem('srv_me', JSON.stringify(me));
+          ov.remove();
           hdr();
-          if (me.mustChange) { forceChangePasswordView(); return; }
+          if (me.mustChange) {
+            forceChangePasswordView();
+            return;
+          }
           await loadAll();
-          go('dash');
+          toast(`Selamat datang, ${me.n}`);
+          if (typeof onSuccess === 'function') onSuccess();
+          else go(view);
         });
       };
     } else {
@@ -332,11 +404,17 @@ function compressImage(file) {
 }
 
 function inputView() {
+  if (!me) {
+    authModal('Silakan login sebagai Surveillance Inspector untuk menginput finding.', () => inputView());
+    return;
+  }
   photoData = '';
   selectedSubItem = '';
   const now = new Date();
   const todayIso = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
   const dueIso = new Date(now.getTime() + 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+  const todayDisp = fmtDateEn(todayIso);
+  const dueDisp = fmtDateEn(dueIso);
   const katKeys = Object.keys(state.katMap);
 
   app.innerHTML = `
@@ -353,10 +431,10 @@ function inputView() {
           <h4><span>2. Lokasi, Pesawat &amp; Jadwal</span></h4>
           <div class="date-pair">
             <label>Tanggal Surveillance
-              <input id="f_sdate" type="text" value="${todayIso}" readonly>
+              <input id="f_sdate" type="text" value="${todayDisp}" readonly>
             </label>
             <label>Due Date (H+1)
-              <input id="f_ddate" type="text" value="${dueIso}" readonly>
+              <input id="f_ddate" type="text" value="${dueDisp}" readonly>
             </label>
           </div>
 
@@ -532,7 +610,7 @@ function inputView() {
       uic: $('#f_uic').value.trim().toUpperCase()
     });
     await loadAll();
-    toast(`Finding ${res.id} tersimpan (Due Date: ${res.ddate})`);
+    toast(`Finding ${res.id} tersimpan (Due Date: ${fmtDateEn(res.ddate)})`);
     go('list');
   });
 }
@@ -547,8 +625,20 @@ function listView() {
   let sortKey = 'sdate';
   let sortDir = 'desc';
 
+  const canRespond = Boolean(me && (me.r === 'admin' || me.r === 'responder'));
+  const canInteractOpen = !me || canRespond;
+
   const openFeedbackModal = ids => {
     if (!ids.length) return;
+    if (!me) {
+      authModal('Silakan login sebagai Action Responder untuk mengisi tindak lanjut temuan.', () => listView());
+      return;
+    }
+    if (!canRespond) {
+      toast('Akses ditolak: Hanya Action Responder yang dapat mengisi tindak lanjut');
+      return;
+    }
+
     let fbPhoto = '';
     const lockedDiv = (me.div || '-').toUpperCase();
     const isSingle = ids.length === 1;
@@ -607,13 +697,13 @@ function listView() {
   app.innerHTML = `
     <div class="card">
       <div class="search-bar">
-        <input id="qSearch" placeholder="CARI ID, A/C REG, AREA, UIC, STATUS (OPEN/CLOSED/OVERDUE), KATEGORI, ATAU NAMA...">
+        <input id="qSearch" placeholder="CARI ID, TANGGAL (DD MMM YYYY), A/C REG, AREA, UIC, STATUS, KATEGORI, ATAU NAMA...">
         <button type="button" class="s" id="btnResetList">Reset</button>
       </div>
 
       <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:0">
         <div class="row" style="margin:0;align-items:center">
-          ${(me.r === 'admin' || me.r === 'responder') ? `
+          ${canRespond ? `
             <button type="button" class="p" id="btnBatchFb" disabled style="width:auto">
               ${ICO.check}<span id="lblBatchFb">Jawab Massal (0)</span>
             </button>` : ''}
@@ -639,22 +729,27 @@ function listView() {
 
   const renderList = () => {
     const q = $('#qSearch').value.trim().toUpperCase();
-    const canRespond = me.r === 'admin' || me.r === 'responder';
 
     const filtered = state.findings
       .filter(f => {
         if (!q) return true;
-        const isOverdue = f.status === 'OPEN' && f.ddate && f.ddate < today;
+        const sIso = parseIsoDate(f.sdate);
+        const dIso = parseIsoDate(f.ddate);
+        const isOverdue = f.status === 'OPEN' && dIso && dIso < today;
         const searchable = [
-          f.id, f.sdate, f.ddate, f.ac, f.area, f.darea, f.item,
+          f.id, sIso, fmtDateEn(sIso), dIso, fmtDateEn(dIso), f.ac, f.area, f.darea, f.item,
           f.kat, f.sub, f.uic, f.div, f.status, f.desc, f.cby, f.fbby,
           isOverdue ? 'OVERDUE' : ''
         ].join(' ').toUpperCase();
         return q.split(/\s+/).every(term => searchable.includes(term));
       })
       .sort((a, b) => {
-        const va = String(a[sortKey] || '').toUpperCase();
-        const vb = String(b[sortKey] || '').toUpperCase();
+        const va = (sortKey === 'sdate' || sortKey === 'ddate')
+          ? parseIsoDate(a[sortKey])
+          : String(a[sortKey] || '').toUpperCase();
+        const vb = (sortKey === 'sdate' || sortKey === 'ddate')
+          ? parseIsoDate(b[sortKey])
+          : String(b[sortKey] || '').toUpperCase();
         const cmp = va.localeCompare(vb, undefined, { numeric: true });
         return sortDir === 'asc' ? cmp : -cmp;
       });
@@ -683,15 +778,18 @@ function listView() {
             </thead>
             <tbody>
               ${filtered.map(f => {
-                const isOverdue = f.status === 'OPEN' && f.ddate && f.ddate < today;
-                const isDueToday = f.status === 'OPEN' && f.ddate === today;
-                const clickable = canRespond && f.status === 'OPEN';
+                const sDisp = fmtDateEn(f.sdate);
+                const dIso = parseIsoDate(f.ddate);
+                const dDisp = fmtDateEn(f.ddate);
+                const isOverdue = f.status === 'OPEN' && dIso && dIso < today;
+                const isDueToday = f.status === 'OPEN' && dIso === today;
+                const clickable = canInteractOpen && f.status === 'OPEN';
                 return `
                   <tr class="${clickable ? 'can-click' : ''}" data-open-id="${clickable ? esc(f.id) : ''}">
                     ${canRespond ? `<td>${f.status === 'OPEN' ? `<input type="checkbox" class="sel-f" data-id="${esc(f.id)}" ${selectedIds.has(f.id) ? 'checked' : ''} style="width:17px;height:17px;margin:0">` : ''}</td>` : ''}
                     <td>
                       <b>${esc(f.id)}</b><br>
-                      <small style="color:var(--muted)">Tgl: ${esc(f.sdate)}<br>Due: <b>${esc(f.ddate)}</b></small>
+                      <small style="color:var(--muted)">Date: ${esc(sDisp)}<br>Due: <b>${esc(dDisp)}</b></small>
                     </td>
                     <td>
                       <b style="color:var(--blue)">${esc(f.ac || '-')}</b><br>
@@ -709,9 +807,9 @@ function listView() {
                     </td>
                     <td>
                       <span class="badge ${f.status === 'CLOSED' ? 'ok' : ''}">${esc(f.status)}</span>
-                      ${clickable ? '<div style="font-size:10.5px;color:var(--blue);font-weight:700;margin-top:3px">Klik baris untuk tindak lanjut</div>' : ''}
+                      ${clickable ? `<div style="font-size:10.5px;color:var(--blue);font-weight:700;margin-top:3px">${me ? 'Klik baris untuk tindak lanjut' : 'Login untuk tindak lanjut'}</div>` : ''}
                       ${isOverdue ? '<div style="margin-top:4px"><span class="pill pill-due">OVERDUE</span></div>' : ''}
-                      ${isDueToday ? '<div style="margin-top:4px"><span class="pill pill-pending">DUE HARI INI</span></div>' : ''}
+                      ${isDueToday ? '<div style="margin-top:4px"><span class="pill pill-pending">DUE TODAY</span></div>' : ''}
                       ${f.status === 'CLOSED' ? `<div style="font-size:11px;color:#065f46;margin-top:4px"><b>${esc(f.fbby)} (${esc(f.div || '-')}):</b> ${esc(f.fb)}</div>` : ''}
                     </td>
                     <td style="white-space:nowrap">
@@ -734,31 +832,34 @@ function listView() {
       });
     } else {
       $('#findingList').innerHTML = filtered.map(f => {
-        const isOverdue = f.status === 'OPEN' && f.ddate && f.ddate < today;
-        const isDueToday = f.status === 'OPEN' && f.ddate === today;
-        const clickable = canRespond && f.status === 'OPEN';
+        const sDisp = fmtDateEn(f.sdate);
+        const dIso = parseIsoDate(f.ddate);
+        const dDisp = fmtDateEn(f.ddate);
+        const isOverdue = f.status === 'OPEN' && dIso && dIso < today;
+        const isDueToday = f.status === 'OPEN' && dIso === today;
+        const clickable = canInteractOpen && f.status === 'OPEN';
         return `
         <div class="item ${f.status === 'CLOSED' ? 'closed' : ''} ${clickable ? 'can-click' : ''}" data-open-id="${clickable ? esc(f.id) : ''}">
           <div class="row" style="justify-content:space-between;align-items:center">
             <div style="display:inline-flex;align-items:center;gap:8px">
-              ${clickable ? `<input type="checkbox" class="sel-f" data-id="${esc(f.id)}" ${selectedIds.has(f.id) ? 'checked' : ''} style="width:18px;height:18px;margin:0">` : ''}
+              ${canRespond && f.status === 'OPEN' ? `<input type="checkbox" class="sel-f" data-id="${esc(f.id)}" ${selectedIds.has(f.id) ? 'checked' : ''} style="width:18px;height:18px;margin:0">` : ''}
               <b>${esc(f.id)}</b> &bull; <span style="color:var(--blue)">${esc(f.ac || '-')}</span>
             </div>
             <div style="display:flex;gap:6px;align-items:center">
               ${isOverdue ? '<span class="pill pill-due">OVERDUE</span>' : ''}
-              ${isDueToday ? '<span class="pill pill-pending">DUE HARI INI</span>' : ''}
+              ${isDueToday ? '<span class="pill pill-pending">DUE TODAY</span>' : ''}
               <span class="badge ${f.status === 'CLOSED' ? 'ok' : ''}">${esc(f.status)}</span>
             </div>
           </div>
           <div style="font-size:12px;color:var(--muted);margin-bottom:6px">
-            <b>${esc(f.area)}</b> (${esc(f.darea || '-')}) | Item: <b>${esc(f.item)}</b> | Tgl: <b>${esc(f.sdate)}</b> | Due: <b>${esc(f.ddate)}</b>
+            <b>${esc(f.area)}</b> (${esc(f.darea || '-')}) | Item: <b>${esc(f.item)}</b> | Date: <b>${esc(sDisp)}</b> | Due: <b>${esc(dDisp)}</b>
           </div>
           <div style="font-weight:600;margin-bottom:4px">${esc(f.kat)} &rarr; ${esc(f.sub)}</div>
           <div style="font-size:13px;margin-bottom:8px">${esc(f.desc || '-')}</div>
           <div style="font-size:12px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px">
             <span>UIC: <b>${esc(f.uic)}</b> | Inspector: <b>${esc(f.cby || '-')}</b>${f.div ? ` | Unit Penindak Lanjut: <b>${esc(f.div)}</b>` : ''}</span>
             <span style="display:inline-flex;gap:10px;align-items:center">
-              ${clickable ? '<b style="color:var(--blue)">Ketuk kartu untuk tindak lanjut &rarr;</b>' : ''}
+              ${clickable ? `<b style="color:var(--blue)">${me ? 'Ketuk kartu untuk tindak lanjut &rarr;' : 'Login untuk tindak lanjut &rarr;'}</b>` : ''}
               ${f.photo ? `<a href="${esc(f.photo)}" target="_blank">Foto Temuan</a>` : ''}
             </span>
           </div>
@@ -826,6 +927,7 @@ function listView() {
 // ----------------------------------------------------------------------------
 function dashView() {
   const today = todayWibStr();
+  const todayDisp = fmtDateEn(today);
   const charts = {};
   const drawChart = (key, sel, cfg) => {
     if (!window.Chart) return;
@@ -833,20 +935,12 @@ function dashView() {
     const cv = $(sel);
     if (cv) charts[key] = new Chart(cv, cfg);
   };
-  let periodMode = 'all'; // 'all' | 'week' | 'month' | 'weekly' | 'monthly'
-
-  const parseIsoDate = str => {
-    const s = String(str || '').trim();
-    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
-    const d = new Date(s);
-    if (!isNaN(d.getTime())) return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
-    return '';
-  };
+  let periodMode = 'all';
 
   const getWeekBounds = iso => {
     const [y, m, d] = iso.split('-').map(Number);
     const dt = new Date(Date.UTC(y, m - 1, d));
-    const day = dt.getUTCDay() || 7; // Senin=1 .. Minggu=7
+    const day = dt.getUTCDay() || 7;
     const mon = new Date(dt); mon.setUTCDate(dt.getUTCDate() - (day - 1));
     const sun = new Date(mon); sun.setUTCDate(mon.getUTCDate() + 6);
     return [mon.toISOString().slice(0, 10), sun.toISOString().slice(0, 10)];
@@ -862,8 +956,6 @@ function dashView() {
     return 'W' + String(wk).padStart(2, '0');
   };
 
-  const MONTH_NAMES = ['JAN', 'FEB', 'MAR', 'APR', 'MEI', 'JUN', 'JUL', 'AGU', 'SEP', 'OKT', 'NOV', 'DES'];
-  const DAY_NAMES = ['MINGGU', 'SENIN', 'SELASA', 'RABU', 'KAMIS', 'JUMAT', 'SABTU'];
   const curYear = today.slice(0, 4);
   const curMonth = today.slice(0, 7);
   const [wkStart, wkEnd] = getWeekBounds(today);
@@ -890,7 +982,7 @@ function dashView() {
       </div>
 
       <div class="search-bar" style="margin-bottom:0">
-        <input id="dQuery" placeholder="CARI TANGGAL, A/C REG, AREA, UIC, STATUS, KATEGORI, ATAU NAMA PERSONEL...">
+        <input id="dQuery" placeholder="CARI TANGGAL (DD MMM YYYY), A/C REG, AREA, UIC, STATUS, KATEGORI, ATAU NAMA PERSONEL...">
         <button type="button" class="s" id="dReset">Reset</button>
       </div>
     </div>
@@ -925,14 +1017,15 @@ function dashView() {
 
     const rows = state.findings.filter(f => {
       const sIso = parseIsoDate(f.sdate);
+      const dIso = parseIsoDate(f.ddate);
       if (periodMode === 'week' && !(sIso >= wkStart && sIso <= wkEnd)) return false;
       if (periodMode === 'month' && !sIso.startsWith(curMonth)) return false;
       if ((periodMode === 'weekly' || periodMode === 'monthly') && !sIso.startsWith(curYear)) return false;
 
       if (!fQ) return true;
-      const isOverdue = f.status === 'OPEN' && f.ddate && f.ddate < today;
+      const isOverdue = f.status === 'OPEN' && dIso && dIso < today;
       const searchable = [
-        f.id, f.sdate, f.ddate, f.ac, f.area, f.darea, f.item,
+        f.id, sIso, fmtDateEn(sIso), dIso, fmtDateEn(dIso), f.ac, f.area, f.darea, f.item,
         f.kat, f.sub, f.uic, f.div, f.status, f.desc, f.cby, f.fbby,
         isOverdue ? 'OVERDUE' : ''
       ].join(' ').toUpperCase();
@@ -942,8 +1035,11 @@ function dashView() {
     const total = rows.length;
     const closed = rows.filter(x => x.status === 'CLOSED').length;
     const open = total - closed;
-    const overdue = rows.filter(x => x.status === 'OPEN' && x.ddate && x.ddate < today).length;
-    const dueToday = rows.filter(x => x.status === 'OPEN' && x.ddate === today).length;
+    const overdue = rows.filter(x => {
+      const dIso = parseIsoDate(x.ddate);
+      return x.status === 'OPEN' && dIso && dIso < today;
+    }).length;
+    const dueToday = rows.filter(x => x.status === 'OPEN' && parseIsoDate(x.ddate) === today).length;
     const rate = total ? Math.round((closed / total) * 100) : 0;
 
     $('#dashKpis').innerHTML = `
@@ -951,34 +1047,35 @@ function dashView() {
       <div class="kpi-card" style="border-top-color:var(--red)"><small>Status Open</small><div class="kpi-val" style="color:var(--red)">${open}</div><div class="kpi-sub">Belum closed</div></div>
       <div class="kpi-card" style="border-top-color:var(--green)"><small>Status Closed</small><div class="kpi-val" style="color:var(--green)">${closed}</div><div class="kpi-sub">Sudah ditindaklanjuti</div></div>
       <div class="kpi-card" style="border-top-color:#b91c1c"><small>Overdue (Lewat Due)</small><div class="kpi-val" style="color:#b91c1c">${overdue}</div><div class="kpi-sub">Melewati batas H+1</div></div>
-      <div class="kpi-card" style="border-top-color:var(--amber)"><small>Due Hari Ini</small><div class="kpi-val" style="color:#b45309">${dueToday}</div><div class="kpi-sub">Jatuh tempo ${esc(today)}</div></div>
+      <div class="kpi-card" style="border-top-color:var(--amber)"><small>Due Today</small><div class="kpi-val" style="color:#b45309">${dueToday}</div><div class="kpi-sub">Due ${esc(todayDisp)}</div></div>
       <div class="kpi-card" style="border-top-color:var(--blue)"><small>Closure Rate</small><div class="kpi-val" style="color:var(--blue)">${rate}%</div><div class="kpi-sub">${closed} dari ${total} selesai</div></div>
     `;
 
-    // Agregasi Grafik Tren sesuai mode (all | week | month | weekly | monthly)
     const bucketMap = {};
     let orderedKeys = [];
+    let chartLabels = [];
     let unitName = 'hari';
 
     if (periodMode === 'monthly') {
       $('#lblTrendTitle').textContent = `Tren Bulanan Tahun ${curYear} (Month-to-Month)`;
       unitName = 'bulan';
-      orderedKeys = [...MONTH_NAMES];
+      orderedKeys = [...EN_MONTHS];
       orderedKeys.forEach(k => bucketMap[k] = { inCnt: 0, outCnt: 0 });
       rows.forEach(x => {
         const sIso = parseIsoDate(x.sdate);
         if (sIso.startsWith(curYear)) {
           const mIdx = Number(sIso.slice(5, 7)) - 1;
-          if (bucketMap[MONTH_NAMES[mIdx]]) bucketMap[MONTH_NAMES[mIdx]].inCnt += 1;
+          if (bucketMap[EN_MONTHS[mIdx]]) bucketMap[EN_MONTHS[mIdx]].inCnt += 1;
         }
         if (x.status === 'CLOSED' && x.fbat) {
           const cIso = parseIsoDate(x.fbat);
           if (cIso.startsWith(curYear)) {
             const mIdx = Number(cIso.slice(5, 7)) - 1;
-            if (bucketMap[MONTH_NAMES[mIdx]]) bucketMap[MONTH_NAMES[mIdx]].outCnt += 1;
+            if (bucketMap[EN_MONTHS[mIdx]]) bucketMap[EN_MONTHS[mIdx]].outCnt += 1;
           }
         }
       });
+      chartLabels = orderedKeys;
     } else if (periodMode === 'weekly') {
       $('#lblTrendTitle').textContent = `Tren Mingguan Tahun ${curYear} (Week-to-Week)`;
       unitName = 'minggu';
@@ -999,14 +1096,15 @@ function dashView() {
         }
       });
       orderedKeys = Object.keys(bucketMap).sort();
+      chartLabels = orderedKeys;
     } else if (periodMode === 'week') {
-      $('#lblTrendTitle').textContent = `Tren Minggu Ini (${wkStart} s.d. ${wkEnd})`;
+      $('#lblTrendTitle').textContent = `Tren Minggu Ini (${fmtDateEn(wkStart)} - ${fmtDateEn(wkEnd)})`;
       unitName = 'hari';
       const [y, m, d] = wkStart.split('-').map(Number);
       for (let i = 0; i < 7; i++) {
         const dt = new Date(Date.UTC(y, m - 1, d + i));
         const iso = dt.toISOString().slice(0, 10);
-        const lbl = `${DAY_NAMES[dt.getUTCDay()].slice(0, 3)} (${iso.slice(8, 10)})`;
+        const lbl = `${DAY_NAMES[dt.getUTCDay()]} (${fmtDateEn(iso).slice(0, 6)})`;
         orderedKeys.push(lbl);
         bucketMap[lbl] = { iso, inCnt: 0, outCnt: 0 };
       }
@@ -1020,27 +1118,27 @@ function dashView() {
           if (foundOut) bucketMap[foundOut].outCnt += 1;
         }
       });
+      chartLabels = orderedKeys;
     } else if (periodMode === 'month') {
-      const mTitle = MONTH_NAMES[Number(curMonth.slice(5, 7)) - 1] + ' ' + curYear;
+      const mTitle = EN_MONTHS[Number(curMonth.slice(5, 7)) - 1] + ' ' + curYear;
       $('#lblTrendTitle').textContent = `Tren Bulan Ini (${mTitle})`;
       unitName = 'hari';
       rows.forEach(x => {
         const sIso = parseIsoDate(x.sdate);
         if (sIso.startsWith(curMonth)) {
-          const dayLbl = sIso.slice(8, 10);
-          if (!bucketMap[dayLbl]) bucketMap[dayLbl] = { inCnt: 0, outCnt: 0 };
-          bucketMap[dayLbl].inCnt += 1;
+          if (!bucketMap[sIso]) bucketMap[sIso] = { inCnt: 0, outCnt: 0 };
+          bucketMap[sIso].inCnt += 1;
         }
         if (x.status === 'CLOSED' && x.fbat) {
           const cIso = parseIsoDate(x.fbat);
           if (cIso.startsWith(curMonth)) {
-            const dayLbl = cIso.slice(8, 10);
-            if (!bucketMap[dayLbl]) bucketMap[dayLbl] = { inCnt: 0, outCnt: 0 };
-            bucketMap[dayLbl].outCnt += 1;
+            if (!bucketMap[cIso]) bucketMap[cIso] = { inCnt: 0, outCnt: 0 };
+            bucketMap[cIso].outCnt += 1;
           }
         }
       });
       orderedKeys = Object.keys(bucketMap).sort();
+      chartLabels = orderedKeys.map(k => fmtDateEn(k));
     } else {
       $('#lblTrendTitle').textContent = 'Tren Temuan Baru vs Penyelesaian (Semua Data)';
       unitName = 'hari';
@@ -1059,6 +1157,7 @@ function dashView() {
         }
       });
       orderedKeys = Object.keys(bucketMap).sort();
+      chartLabels = orderedKeys.map(k => fmtDateEn(k));
     }
 
     const activeBuckets = orderedKeys.filter(k => bucketMap[k].inCnt > 0 || bucketMap[k].outCnt > 0).length || 1;
@@ -1101,7 +1200,7 @@ function dashView() {
     drawChart('daily', '#chDaily', {
       type: 'bar',
       data: {
-        labels: orderedKeys,
+        labels: chartLabels,
         datasets: [
           { label: 'Temuan Masuk', data: orderedKeys.map(k => bucketMap[k].inCnt), backgroundColor: '#00529B', borderRadius: 4 },
           { label: 'Temuan Closed', data: orderedKeys.map(k => bucketMap[k].outCnt), backgroundColor: '#16a34a', borderRadius: 4 }
@@ -1226,6 +1325,11 @@ function dashView() {
 // ADMIN PANEL: MANAJEMEN & APPROVAL AKUN BARU (POP-UP MODAL)
 // ----------------------------------------------------------------------------
 function adminView() {
+  if (!me || me.r !== 'admin') {
+    toast('Khusus Administrator');
+    go('dash');
+    return;
+  }
   run(async () => {
     const users = await api('users');
     const pendingCount = users.filter(u => u.st === 'pending').length;
@@ -1515,11 +1619,14 @@ function adminView() {
   });
 }
 
-// Init App
+// Init App (Langsung buka Dashboard View Only tanpa wajib login)
 (async () => {
   hdr();
-  if (!tok || !me) { authView(); return; }
-  if (me.mustChange) { forceChangePasswordView(); return; }
+  nav();
+  if (me && me.mustChange) {
+    forceChangePasswordView();
+    return;
+  }
   await run(async () => {
     await loadAll();
     go('dash');
