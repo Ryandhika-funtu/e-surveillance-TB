@@ -38,18 +38,33 @@ function getItemBadgeClass(item) {
   return 'pill-item-nonac';
 }
 
-function wrapAxisLabel(str, maxLen = 28) {
-  const words = String(str || '').split(/\s+/);
+function formatCompactAxisLabel(str, lineLen = 32, maxLines = 2) {
+  const clean = String(str || '').replace(/\s+/g, ' ').trim();
+  if (clean.length <= lineLen) return clean;
+  const words = clean.split(' ');
   const lines = [];
   let cur = '';
-  words.forEach(w => {
-    if (!cur) cur = w;
-    else if ((cur + ' ' + w).length <= maxLen) cur += ' ' + w;
-    else { lines.push(cur); cur = w; }
-  });
-  if (cur) lines.push(cur);
-  return lines.length > 1 ? lines : (lines[0] || '');
+  for (const w of words) {
+    if (!cur) {
+      cur = w.length > lineLen ? w.slice(0, lineLen - 1) + '…' : w;
+    } else if ((cur + ' ' + w).length <= lineLen) {
+      cur += ' ' + w;
+    } else {
+      lines.push(cur);
+      if (lines.length >= maxLines) break;
+      cur = w.length > lineLen ? w.slice(0, lineLen - 1) + '…' : w;
+    }
+  }
+  if (lines.length < maxLines && cur) lines.push(cur);
+  if (lines.length === maxLines) {
+    const joined = lines.join(' ');
+    if (joined.length < clean.length) {
+      lines[maxLines - 1] = lines[maxLines - 1].replace(/[….,;:]+$/, '').slice(0, lineLen - 1) + '…';
+    }
+  }
+  return lines.length > 1 ? lines : lines[0];
 }
+
 
 
 if (window.Chart && window.ChartDataLabels) {
@@ -1286,22 +1301,22 @@ function dashView() {
       <div style="height:240px"><canvas id="chDaily"></canvas></div>
     </div>
 
-    <div class="chart-grid">
-      <div class="card">
-        <h4><span>Temuan per Kategori (Open vs Closed)</span><small style="color:var(--muted)">Klik bar untuk detail</small></h4>
-        <div style="height:260px"><canvas id="chKat"></canvas></div>
-      </div>
-      <div class="card">
-        <h4>
-          <span id="lblSubChartTitle">Detail Checklist (Open vs Closed)</span>
-          <select id="dKatDetail" style="width:auto;min-width:150px;margin:0;padding:4px 26px 4px 8px;font-size:11px;height:28px">
-            <option value="ALL">SEMUA KATEGORI</option>
-            ${allKats.map(k => `<option value="${esc(k)}">${esc(k)}</option>`).join('')}
-          </select>
-        </h4>
-        <div id="subChartWrap" style="height:260px"><canvas id="chSub"></canvas></div>
-      </div>
+    <div class="card">
+      <h4><span>Temuan per Kategori (Open vs Closed)</span><small style="color:var(--muted)">Klik bar untuk filter detail &amp; lihat data</small></h4>
+      <div id="katChartWrap" style="height:220px"><canvas id="chKat"></canvas></div>
     </div>
+
+    <div class="card">
+      <h4>
+        <span id="lblSubChartTitle">Detail Checklist (Open vs Closed)</span>
+        <select id="dKatDetail" style="width:auto;min-width:190px;max-width:280px;margin:0;padding:4px 26px 4px 10px;font-size:11.5px;height:30px">
+          <option value="ALL">SEMUA KATEGORI</option>
+          ${allKats.map(k => `<option value="${esc(k)}">${esc(k)}</option>`).join('')}
+        </select>
+      </h4>
+      <div id="subChartWrap" style="height:320px"><canvas id="chSub"></canvas></div>
+    </div>
+
 
     <div class="chart-grid">
       <div class="card"><h4>Status Temuan</h4><div style="height:230px"><canvas id="chStatus"></canvas></div></div>
@@ -1499,10 +1514,11 @@ function dashView() {
       data: {
         labels: chartLabels,
         datasets: [
-          { label: 'Temuan Masuk', data: orderedKeys.map(k => bucketMap[k].inCnt), backgroundColor: '#00529B', borderRadius: 4 },
-          { label: 'Temuan Closed', data: orderedKeys.map(k => bucketMap[k].outCnt), backgroundColor: '#16a34a', borderRadius: 4 }
+          { label: 'Temuan Masuk', data: orderedKeys.map(k => bucketMap[k].inCnt), backgroundColor: '#0284C7', borderRadius: 5, maxBarThickness: 28 },
+          { label: 'Temuan Closed', data: orderedKeys.map(k => bucketMap[k].outCnt), backgroundColor: '#10B981', borderRadius: 5, maxBarThickness: 28 }
         ]
       },
+
       options: {
         responsive: true,
         maintainAspectRatio: false,
@@ -1569,53 +1585,78 @@ function dashView() {
         else if (dsIdx === 1) openDrillModal(`${titlePrefix}: ${rawKey} (CLOSED)`, grp.closedRows);
         else openDrillModal(`${titlePrefix}: ${rawKey} (SEMUA)`, grp.rows);
       },
-      layout: { padding: horizontal ? { right: 44 } : { top: 26 } },
+      layout: { padding: horizontal ? { right: 56, left: 4 } : { top: 28 } },
       scales: {
         x: {
           stacked: true,
           display: !horizontal,
           grid: { display: false },
           border: { display: false },
-          ticks: { font: { size: 10.5, weight: '600' }, color: '#334155' }
+          ticks: { font: { size: 11, weight: '600', family: "'Inter', sans-serif" }, color: '#475569' }
         },
         y: {
           stacked: true,
           display: horizontal,
           grid: { display: false },
           border: { display: false },
-          ticks: { autoSkip: false, font: { size: 10.5, weight: '600' }, color: '#334155' }
+          ticks: {
+            autoSkip: false,
+            padding: 8,
+            font: { size: 11, weight: '600', family: "'Inter', sans-serif" },
+            color: '#334155'
+          }
         }
       },
       plugins: {
         legend: {
           display: true,
           position: 'top',
-          labels: { filter: item => item.text !== 'Total' }
+          align: 'end',
+          labels: {
+            usePointStyle: true,
+            pointStyle: 'circle',
+            boxWidth: 8,
+            boxHeight: 8,
+            padding: 14,
+            font: { size: 11.5, weight: '600', family: "'Inter', sans-serif" },
+            color: '#334155',
+            filter: item => item.text !== 'Total'
+          }
         },
         tooltip: {
+          backgroundColor: '#0F172A',
+          titleFont: { size: 12, weight: '700', family: "'Inter', sans-serif" },
+          bodyFont: { size: 11.5, family: "'Inter', sans-serif" },
+          padding: 10,
+          cornerRadius: 8,
           callbacks: {
             title: items => rawKeys[items[0].dataIndex] || '',
             footer: items => {
               const idx = items[0].dataIndex;
               const grp = groupedObj[rawKeys[idx]];
-              return grp ? `Total: ${grp.total}` : '';
+              return grp ? `Total Findings: ${grp.total}` : '';
             }
           }
         },
         datalabels: {
+          clip: false,
           display: ctx => {
             if (ctx.datasetIndex === 2) return (groupedObj[rawKeys[ctx.dataIndex]]?.total || 0) > 0;
             return Number(ctx.dataset.data[ctx.dataIndex]) > 0;
           },
           anchor: ctx => ctx.datasetIndex === 2 ? 'end' : 'center',
           align: ctx => ctx.datasetIndex === 2 ? (horizontal ? 'right' : 'top') : 'center',
-          offset: ctx => ctx.datasetIndex === 2 ? 4 : 0,
+          offset: ctx => ctx.datasetIndex === 2 ? 6 : 0,
           color: ctx => ctx.datasetIndex === 2 ? '#0F172A' : '#FFFFFF',
-          font: ctx => ({ weight: '800', size: ctx.datasetIndex === 2 ? 11.5 : 10.5 }),
+          font: ctx => ({
+            weight: '700',
+            size: ctx.datasetIndex === 2 ? 11.5 : 11,
+            family: "'Inter', sans-serif"
+          }),
           formatter: (val, ctx) => {
             if (ctx.datasetIndex === 2) {
               const tot = groupedObj[rawKeys[ctx.dataIndex]]?.total || 0;
-              return `Tot: ${tot}`;
+              return `${tot}`;
             }
             return val;
           }
@@ -1623,19 +1664,44 @@ function dashView() {
       }
     });
 
+    // Palet Modern Enterprise: Rose-Amber lembut untuk Open, Emerald-Teal modern untuk Closed
     const makeStackedDatasets = (rawKeys, groupedObj) => [
-      { label: 'Open', data: rawKeys.map(k => groupedObj[k].open), backgroundColor: '#ef4444', borderRadius: 3 },
-      { label: 'Closed', data: rawKeys.map(k => groupedObj[k].closed), backgroundColor: '#16a34a', borderRadius: 3 },
-      { label: 'Total', data: rawKeys.map(() => 0), backgroundColor: 'transparent', borderWidth: 0 }
+      {
+        label: 'Open',
+        data: rawKeys.map(k => groupedObj[k].open),
+        backgroundColor: '#F43F5E',
+        hoverBackgroundColor: '#E11D48',
+        borderRadius: 4,
+        barThickness: 22,
+        maxBarThickness: 26
+      },
+      {
+        label: 'Closed',
+        data: rawKeys.map(k => groupedObj[k].closed),
+        backgroundColor: '#10B981',
+        hoverBackgroundColor: '#059669',
+        borderRadius: 4,
+        barThickness: 22,
+        maxBarThickness: 26
+      },
+      {
+        label: 'Total',
+        data: rawKeys.map(() => 0),
+        backgroundColor: 'transparent',
+        borderWidth: 0
+      }
     ];
 
     // 1. Kategori
     const katGrp = groupOpenClosed(rows, 'kat');
     const katKeys = Object.keys(katGrp);
+    const katWrap = $('#katChartWrap');
+    if (katWrap) katWrap.style.height = Math.max(200, katKeys.length * 44 + 48) + 'px';
+
     drawChart('kat', '#chKat', {
       type: 'bar',
       data: {
-        labels: katKeys.map(k => wrapAxisLabel(k, 24)),
+        labels: katKeys.map(k => formatCompactAxisLabel(k, 38, 2)),
         datasets: makeStackedDatasets(katKeys, katGrp)
       },
       options: buildStackedOpts(true, katKeys, katGrp, 'Kategori', chosenKat => {
@@ -1644,7 +1710,7 @@ function dashView() {
       })
     });
 
-    // 2. Detail Checklist (Multi-line wrap + dynamic height agar tidak terpotong)
+    // 2. Detail Checklist (Full-Width Card + 2-Line Compact Label + Spacing Lega)
     const subSource = selectedKatDetail === 'ALL'
       ? rows
       : rows.filter(x => String(x.kat || '').toUpperCase() === selectedKatDetail);
@@ -1656,17 +1722,18 @@ function dashView() {
 
     const subWrap = $('#subChartWrap');
     if (subWrap) {
-      subWrap.style.height = Math.max(260, subKeys.length * 46) + 'px';
+      subWrap.style.height = Math.max(260, subKeys.length * 46 + 52) + 'px';
     }
 
     drawChart('sub', '#chSub', {
       type: 'bar',
       data: {
-        labels: subKeys.map(s => wrapAxisLabel(s, 30)),
+        labels: subKeys.map(s => formatCompactAxisLabel(s, 46, 2)),
         datasets: makeStackedDatasets(subKeys, subGrp)
       },
       options: buildStackedOpts(true, subKeys, subGrp, 'Checklist')
     });
+
 
     // 3. Status Doughnut
     const onTimeOpenList = rows.filter(x => {
@@ -1678,8 +1745,14 @@ function dashView() {
       type: 'doughnut',
       data: {
         labels: ['OPEN (ON-TIME)', 'OVERDUE', 'CLOSED'],
-        datasets: [{ data: [onTimeOpenList.length, overdueList.length, closedList.length], backgroundColor: ['#f59e0b', '#dc2626', '#16a34a'] }]
+        datasets: [{
+          data: [onTimeOpenList.length, overdueList.length, closedList.length],
+          backgroundColor: ['#F59E0B', '#F43F5E', '#10B981'],
+          borderWidth: 2,
+          borderColor: '#FFFFFF'
+        }]
       },
+
       options: {
         responsive: true,
         maintainAspectRatio: false,
