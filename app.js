@@ -140,8 +140,8 @@ function authView() {
             <label>Nama Lengkap <span style="color:var(--red)">*</span>
               <input id="rName" placeholder="Nama lengkap sesuai ID" required>
             </label>
-            <label>Unit (Division, contoh: TBS, TBH tanpa Angka) <span style="color:var(--red)">*</span>
-              <input id="rDiv" placeholder="Contoh: TBR / TBP / QUALITY" required>
+            <label>Unit (Division - Wajib 3 Huruf) <span style="color:var(--red)">*</span>
+              <input id="rDiv" maxlength="3" minlength="3" pattern="[A-Za-z]{3}" placeholder="Contoh: TBR / TBP / TBQ" style="text-transform:uppercase" required>
             </label>
             <label>Role Akses <span style="color:var(--red)">*</span>
               <select id="rRole" required>
@@ -195,10 +195,11 @@ function authView() {
       };
     } else {
       $('#rNip').oninput = e => e.target.value = e.target.value.replace(/\s+/g, '').toUpperCase();
-      $('#rDiv').oninput = e => e.target.value = e.target.value.replace(/\s+/g, '').toUpperCase();
+      $('#rDiv').oninput = e => e.target.value = e.target.value.replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
       $('#regForm').onsubmit = e => {
         e.preventDefault();
         run(async () => {
+          if (!/^[A-Z]{3}$/.test($('#rDiv').value)) throw new Error('Unit (Division) harus tepat 3 huruf');
           if ($('#rPw').value !== $('#rPw2').value) throw new Error('Konfirmasi password tidak cocok');
           await api('register', {
             nip: $('#rNip').value,
@@ -719,9 +720,9 @@ function adminView() {
           <input id="admName" placeholder="Nama Lengkap">
         </div>
         <div class="row">
-          <input id="admDiv" placeholder="Unit / Division (mis: TBR)">
+          <input id="admDiv" maxlength="3" placeholder="Unit / Division (3 huruf, mis: TBR)" style="text-transform:uppercase">
           <input id="admTempPw" placeholder="Password Sementara">
-        </div>
+        </div>>
         <div class="row">
           <select id="admRole" style="flex:1">
             <option value="inspector">Surveillance Inspector (Input Finding)</option>
@@ -755,9 +756,10 @@ function adminView() {
       </div>`;
 
     $('#admNip').oninput = e => e.target.value = e.target.value.replace(/\s+/g, '').toUpperCase();
-    $('#admDiv').oninput = e => e.target.value = e.target.value.replace(/\s+/g, '').toUpperCase();
+    $('#admDiv').oninput = e => e.target.value = e.target.value.replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
 
     $('#btnAddUser').onclick = () => run(async () => {
+      if (!/^[A-Z]{3}$/.test($('#admDiv').value)) throw new Error('Unit / Division harus tepat 3 huruf');
       await api('admin_create_user', {
         nip: $('#admNip').value,
         n: $('#admName').value,
