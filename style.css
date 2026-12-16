@@ -96,6 +96,70 @@ button.ex{background:var(--accent-soft);color:#0F766E;border-color:#99F6E4}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;margin-bottom:10px}
 .row>input,.row>select{margin-top:0;flex:1;min-width:130px}
 
+/* Filter Grid Presisi untuk HP & Laptop */
+.filter-bar{
+  display:grid;
+  grid-template-columns:1fr;
+  gap:10px;
+  margin-bottom:10px;
+}
+.filter-bar .f-field{
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+  margin:0;
+}
+.filter-bar .f-field span{
+  font-size:11px;
+  font-weight:700;
+  color:var(--muted);
+  text-transform:uppercase;
+  letter-spacing:.03em;
+}
+.filter-bar input,
+.filter-bar select{
+  margin-top:0;
+  width:100%;
+  height:40px;
+  padding:8px 11px;
+}
+.filter-bar .f-actions{
+  display:flex;
+  gap:8px;
+  align-items:flex-end;
+}
+.filter-bar .f-actions button{
+  height:40px;
+  flex:1;
+}
+
+@media (min-width: 640px) {
+  .filter-bar.fb-dash{ grid-template-columns: repeat(2, 1fr); }
+  .filter-bar.fb-list{ grid-template-columns: repeat(2, 1fr); }
+  .filter-bar.fb-admin{ grid-template-columns: repeat(2, 1fr); }
+}
+
+@media (min-width: 1024px) {
+  .filter-bar.fb-dash{ grid-template-columns: 1fr 1fr 1.1fr 1fr 1.4fr auto; }
+  .filter-bar.fb-list{ grid-template-columns: 1.6fr 1fr 1.1fr 1fr 1.1fr auto; }
+  .filter-bar.fb-admin{ grid-template-columns: 1.6fr 1fr 1fr auto; }
+  .filter-bar .f-actions button{ flex:initial; }
+}
+
+/* Klik Card / Baris untuk Respon Satuan */
+.item.can-click,
+.data-tbl tbody tr.can-click{
+  cursor:pointer;
+  transition:transform .12s, box-shadow .15s, background .15s;
+}
+.item.can-click:hover{
+  border-color:var(--blue);
+  box-shadow:var(--shadow-md);
+}
+.data-tbl tbody tr.can-click:hover td{
+  background:#EFF6FF;
+}
+
 /* Photo Box */
 .photo-box{border:1.5px dashed var(--blue);background:var(--blue-soft);border-radius:10px;padding:14px;text-align:center}
 .photo-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
