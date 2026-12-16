@@ -227,6 +227,11 @@ function hdr() {
 }
 
 function nav() {
+  if (me && me.mustChange) {
+    $('#nav').innerHTML = '';
+    $('#sbNav').innerHTML = '';
+    return;
+  }
   const canInput = !me || me.r === 'admin' || me.r === 'inspector';
   const pCount = Number(state.pendingUsers || 0);
   const admLabel = pCount > 0 ? `Admin & Akun <span class="nav-badge">${pCount}</span>` : 'Admin & Akun';
@@ -249,6 +254,11 @@ $('#nav').onclick = e => { const b = e.target.closest('button'); if (b) go(b.dat
 $('#sbNav').onclick = e => { const b = e.target.closest('button'); if (b) go(b.dataset.v); };
 
 function go(v) {
+  if (me && me.mustChange) {
+    nav();
+    forceChangePasswordView();
+    return;
+  }
   if (v === 'in') {
     if (!me) {
       authModal('Silakan login sebagai Surveillance Inspector untuk menginput finding.', () => go('in'));
@@ -259,6 +269,7 @@ function go(v) {
       return;
     }
   }
+
   if (v === 'adm' && (!me || me.r !== 'admin')) {
     toast('Khusus Administrator');
     return;
@@ -368,10 +379,12 @@ function authModal(noticeMsg = '', onSuccess = null) {
           localStorage.setItem('srv_me', JSON.stringify(me));
           ov.remove();
           hdr();
+          nav();
           if (me.mustChange) {
             forceChangePasswordView();
             return;
           }
+
           await loadAll();
           toast(`Selamat datang, ${me.n}`);
           if (typeof onSuccess === 'function') onSuccess();
@@ -405,11 +418,12 @@ function authModal(noticeMsg = '', onSuccess = null) {
 }
 
 function forceChangePasswordView() {
+  nav();
   app.innerHTML = `
     <div class="card" style="max-width:440px;margin:28px auto;border-top:4px solid var(--accent)">
       <h3>Wajib Ganti Password Sementara</h3>
       <p style="font-size:12.5px;color:var(--muted)">
-        Halo <b>${esc(me.n)}</b>, demi keamanan akun silakan buat password baru Anda sebelum melanjutkan.
+        Halo <b>${esc(me.n)}</b>, demi keamanan akun silakan buat password baru Anda sebelum mengakses menu aplikasi.
       </p>
       <label>Password Baru (Min. 8 karakter, huruf + simbol)
         <input id="newPw1" type="password" autocomplete="new-password">
@@ -417,9 +431,13 @@ function forceChangePasswordView() {
       <label>Konfirmasi Password Baru
         <input id="newPw2" type="password" autocomplete="new-password">
       </label>
-      <button type="button" class="p" id="btnSaveFirstPw">Simpan &amp; Lanjutkan</button>
+      <div class="row" style="margin-top:14px;margin-bottom:0">
+        <button type="button" class="s" id="btnCancelFirstPw" style="flex:1">Keluar</button>
+        <button type="button" class="p" id="btnSaveFirstPw" style="flex:1">Simpan &amp; Lanjutkan</button>
+      </div>
     </div>`;
 
+  $('#btnCancelFirstPw').onclick = () => doLogout();
   $('#btnSaveFirstPw').onclick = () => run(async () => {
     const p1 = $('#newPw1').value;
     const p2 = $('#newPw2').value;
@@ -432,6 +450,7 @@ function forceChangePasswordView() {
     go('dash');
   });
 }
+
 
 // ----------------------------------------------------------------------------
 // INPUT SURVEILLANCE FINDING (ADAPTIVE 2-COLUMN ON DESKTOP, STACK ON MOBILE)
@@ -461,10 +480,15 @@ function compressImage(file) {
 }
 
 function inputView() {
+  if (me && me.mustChange) {
+    forceChangePasswordView();
+    return;
+  }
   if (!me) {
     authModal('Silakan login sebagai Surveillance Inspector untuk menginput finding.', () => inputView());
     return;
   }
+
   photoData = '';
   selectedSubItem = '';
   const now = new Date();
@@ -2395,8 +2419,10 @@ function adminView() {
 // Auto-Sync Background setiap 30 detik (tanpa mengganggu user yang sedang membuka modal/form)
 setInterval(async () => {
   if (document.hidden) return;
+  if (me && me.mustChange) return;
   if ($('#md') || $('#fbMd') || $('#authMd') || $('#subMd') || $('#expOptMd')) return;
   if (view === 'in') return;
+
   try {
     const changed = await loadAll();
     if (changed && (view === 'dash' || view === 'list')) {
