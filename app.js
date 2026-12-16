@@ -973,17 +973,19 @@ function dashView() {
         </div>
       </div>
 
-      <div class="period-tabs" id="dashPeriods">
-        <button type="button" class="on" data-p="all">Semua Data</button>
-        <button type="button" data-p="week">Week (Minggu Ini)</button>
-        <button type="button" data-p="month">Month (Bulan Ini)</button>
-        <button type="button" data-p="weekly">Weekly (Tren Mingguan ${curYear})</button>
-        <button type="button" data-p="monthly">Monthly (Tren Bulanan ${curYear})</button>
-      </div>
+      <div class="dash-filter-bar">
+        <select id="dPeriod" aria-label="Filter Periode">
+          <option value="all" selected>PERIODE: SEMUA DATA</option>
+          <option value="week">WEEK (MINGGU INI)</option>
+          <option value="month">MONTH (BULAN INI)</option>
+          <option value="weekly">WEEKLY (TREN MINGGUAN ${curYear})</option>
+          <option value="monthly">MONTHLY (TREN BULANAN ${curYear})</option>
+        </select>
 
-      <div class="search-bar" style="margin-bottom:0">
-        <input id="dQuery" placeholder="CARI TANGGAL (DD MMM YYYY), A/C REG, AREA, UIC, STATUS, KATEGORI, ATAU NAMA PERSONEL...">
-        <button type="button" class="s" id="dReset">Reset</button>
+        <div class="search-bar" style="margin-bottom:0;flex:1">
+          <input id="dQuery" placeholder="CARI TANGGAL (DD MMM YYYY), A/C REG, AREA, UIC, STATUS, KATEGORI, ATAU NAMA PERSONEL...">
+          <button type="button" class="s" id="dReset">Reset</button>
+        </div>
       </div>
     </div>
 
@@ -1291,18 +1293,15 @@ function dashView() {
   };
 
   renderDash();
-  $('#dashPeriods').onclick = e => {
-    const b = e.target.closest('button[data-p]');
-    if (!b) return;
-    periodMode = b.dataset.p;
-    $('#dashPeriods').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+  $('#dPeriod').onchange = e => {
+    periodMode = e.target.value;
     renderDash();
   };
   $('#dQuery').oninput = renderDash;
   $('#dReset').onclick = () => {
     $('#dQuery').value = '';
     periodMode = 'all';
-    $('#dashPeriods').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.p === 'all'));
+    $('#dPeriod').value = 'all';
     renderDash();
   };
 
