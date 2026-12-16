@@ -27,8 +27,12 @@ const ICO = {
   pdf: `<svg class="ico ico-lg" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M8 16v-4h2a1.5 1.5 0 0 1 0 3H8"/><path d="M14 16v-4h1.5a1.5 1.5 0 0 1 0 3H14"/></svg>`,
   tbl: `<svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="9" x2="9" y2="21"/></svg>`,
   card: `<svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/></svg>`,
+  edit: `<svg class="ico" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>`,
+  key: `<svg class="ico" viewBox="0 0 24 24"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>`,
+  trash: `<svg class="ico" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`,
   login: `<svg class="ico" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>`
 };
+
 
 function getItemBadgeClass(item) {
   const v = String(item || '').trim().toUpperCase();
@@ -125,10 +129,38 @@ document.addEventListener('input', e => {
 
 let tok = localStorage.getItem('srv_tok');
 let me = JSON.parse(localStorage.getItem('srv_me') || 'null');
-let state = { findings: [], katMap: {}, uics: [], divs: [], calc: {} };
+let state = { findings: [], katMap: {}, uics: [], divs: [], calc: {}, pendingUsers: 0 };
 let view = 'dash';
 let photoData = '';
 let selectedSubItem = '';
+let lastNotifiedPending = Number(localStorage.getItem('srv_last_pending') || '0');
+
+function requestAdminNotifyPermission() {
+  if (!me || me.r !== 'admin') return;
+  if ('Notification' in window && Notification.permission === 'default') {
+    try { Notification.requestPermission(); } catch (e) {}
+  }
+}
+
+function notifyAdminPendingUsers(count) {
+  if (!me || me.r !== 'admin') return;
+  if (count > 0 && count > lastNotifiedPending) {
+    const msg = `Ada ${count} akun baru menunggu persetujuan (ACC) Admin.`;
+    toast(msg);
+    if ('Notification' in window && Notification.permission === 'granted') {
+      try {
+        const n = new Notification('e-Surveillance TB - Persetujuan Akun', {
+          body: msg,
+          tag: 'srv-pending-acc'
+        });
+        n.onclick = () => { window.focus(); go('adm'); n.close(); };
+      } catch (e) {}
+    }
+  }
+  lastNotifiedPending = count;
+  localStorage.setItem('srv_last_pending', String(count));
+}
+
 
 function toast(m) {
   const t = $('#ts');
@@ -163,8 +195,17 @@ async function run(fn) {
 }
 
 async function loadAll() {
-  state = await api('init_data');
+  const prevSig = JSON.stringify((state.findings || []).map(x => [x.id, x.status, x.fbat]));
+  const next = await api('init_data');
+  state = next;
+  nav();
+  if (me && me.r === 'admin') {
+    notifyAdminPendingUsers(Number(state.pendingUsers || 0));
+  }
+  const nextSig = JSON.stringify((state.findings || []).map(x => [x.id, x.status, x.fbat]));
+  return prevSig !== nextSig;
 }
+
 
 function doLogout() {
   tok = null;
@@ -216,19 +257,22 @@ function hdr() {
 
 function nav() {
   const canInput = !me || me.r === 'admin' || me.r === 'inspector';
+  const pCount = Number(state.pendingUsers || 0);
+  const admLabel = pCount > 0 ? `Admin & Akun <span class="nav-badge">${pCount}</span>` : 'Admin & Akun';
   const items = [
     ['dash', ICO.chart, 'Dashboard'],
     ...(canInput ? [['in', ICO.plus, 'Input Finding']] : []),
     ['list', ICO.list, 'Findings & Feedback'],
-    ...(me && me.r === 'admin' ? [['adm', ICO.admin, 'Admin & Akun']] : [])
+    ...(me && me.r === 'admin' ? [['adm', ICO.admin, admLabel]] : [])
   ];
   const html = items.map(([k, i, l]) =>
-    `<button type="button" class="${view === k ? 'on' : ''}" data-v="${k}">${i}<span>${l}</span></button>`
+    `<button type="button" class="${view === k ? 'on' : ''}" data-v="${k}">${i}<span style="display:inline-flex;align-items:center;gap:6px;flex:1">${l}</span></button>`
   ).join('');
 
   $('#nav').innerHTML = html;
   $('#sbNav').innerHTML = html;
 }
+
 
 $('#nav').onclick = e => { const b = e.target.closest('button'); if (b) go(b.dataset.v); };
 $('#sbNav').onclick = e => { const b = e.target.closest('button'); if (b) go(b.dataset.v); };
@@ -1508,17 +1552,32 @@ function dashView() {
     const avgOut = closedList.length ? (closedList.length / activeBuckets).toFixed(1) : '0';
     $('#lblDailySummary').textContent = `Rata-rata: ${avgIn} temuan/${unitName} | ${avgOut} selesai/${unitName}`;
 
-    // Trend Bar Options
+        // Trend Bar Options (Proporsional, Tidak Ceking & Selaras Tema Navy-Teal)
     drawChart('daily', '#chDaily', {
       type: 'bar',
       data: {
         labels: chartLabels,
         datasets: [
-          { label: 'Temuan Masuk', data: orderedKeys.map(k => bucketMap[k].inCnt), backgroundColor: '#0284C7', borderRadius: 5, maxBarThickness: 28 },
-          { label: 'Temuan Closed', data: orderedKeys.map(k => bucketMap[k].outCnt), backgroundColor: '#10B981', borderRadius: 5, maxBarThickness: 28 }
+          {
+            label: 'Temuan Masuk',
+            data: orderedKeys.map(k => bucketMap[k].inCnt),
+            backgroundColor: '#00529B',
+            borderRadius: 5,
+            categoryPercentage: 0.72,
+            barPercentage: 0.85,
+            maxBarThickness: 44
+          },
+          {
+            label: 'Temuan Closed',
+            data: orderedKeys.map(k => bucketMap[k].outCnt),
+            backgroundColor: '#0D9488',
+            borderRadius: 5,
+            categoryPercentage: 0.72,
+            barPercentage: 0.85,
+            maxBarThickness: 44
+          }
         ]
       },
-
       options: {
         responsive: true,
         maintainAspectRatio: false,
@@ -1533,13 +1592,18 @@ function dashView() {
           if (!b) return;
           openDrillModal(`${dsIdx === 0 ? 'Temuan Masuk' : 'Temuan Closed'} - ${chartLabels[idx]}`, dsIdx === 0 ? b.inRows : b.outRows);
         },
-        layout: { padding: { top: 22 } },
+        layout: { padding: { top: 24 } },
         scales: {
-          x: { grid: { display: false }, border: { display: false }, ticks: { font: { size: 10.5, weight: '600' }, color: '#334155' } },
+          x: { grid: { display: false }, border: { display: false }, ticks: { font: { size: 11, weight: '600' }, color: '#334155' } },
           y: { display: false }
         },
         plugins: {
-          legend: { display: true, position: 'top' },
+          legend: {
+            display: true,
+            position: 'top',
+            align: 'end',
+            labels: { usePointStyle: true, pointStyle: 'circle', boxWidth: 8, boxHeight: 8, font: { size: 11.5, weight: '600' } }
+          },
           datalabels: {
             display: ctx => Number(ctx.dataset.data[ctx.dataIndex]) > 0,
             anchor: 'end',
@@ -1551,6 +1615,7 @@ function dashView() {
         }
       }
     });
+
 
     // Helper Stacked Bar Chart: Open vs Closed + Total Label
     const groupOpenClosed = (list, key) => {
@@ -1664,25 +1729,27 @@ function dashView() {
       }
     });
 
-    // Palet Modern Enterprise: Rose-Amber lembut untuk Open, Emerald-Teal modern untuk Closed
-    const makeStackedDatasets = (rawKeys, groupedObj) => [
+    // Palet Selaras Tema GMF AeroAsia (Warm Amber-Gold untuk Open, Deep Teal-Blue untuk Closed)
+    const makeStackedDatasets = (rawKeys, groupedObj, isHorizontal = true) => [
       {
         label: 'Open',
         data: rawKeys.map(k => groupedObj[k].open),
-        backgroundColor: '#F43F5E',
-        hoverBackgroundColor: '#E11D48',
+        backgroundColor: '#D97706',
+        hoverBackgroundColor: '#B45309',
         borderRadius: 4,
-        barThickness: 22,
-        maxBarThickness: 26
+        ...(isHorizontal
+          ? { barThickness: 22, maxBarThickness: 26 }
+          : { categoryPercentage: 0.68, barPercentage: 0.85, maxBarThickness: 56 })
       },
       {
         label: 'Closed',
         data: rawKeys.map(k => groupedObj[k].closed),
-        backgroundColor: '#10B981',
-        hoverBackgroundColor: '#059669',
+        backgroundColor: '#0D9488',
+        hoverBackgroundColor: '#0F766E',
         borderRadius: 4,
-        barThickness: 22,
-        maxBarThickness: 26
+        ...(isHorizontal
+          ? { barThickness: 22, maxBarThickness: 26 }
+          : { categoryPercentage: 0.68, barPercentage: 0.85, maxBarThickness: 56 })
       },
       {
         label: 'Total',
@@ -1691,6 +1758,7 @@ function dashView() {
         borderWidth: 0
       }
     ];
+
 
     // 1. Kategori
     const katGrp = groupOpenClosed(rows, 'kat');
@@ -1741,18 +1809,17 @@ function dashView() {
       return x.status === 'OPEN' && (!dIso || dIso >= today);
     });
 
-    drawChart('status', '#chStatus', {
+        drawChart('status', '#chStatus', {
       type: 'doughnut',
       data: {
-        labels: ['OPEN (ON-TIME)', 'OVERDUE', 'CLOSED'],
+        labels: ['OPEN', 'OVERDUE', 'CLOSED'],
         datasets: [{
           data: [onTimeOpenList.length, overdueList.length, closedList.length],
-          backgroundColor: ['#F59E0B', '#F43F5E', '#10B981'],
+          backgroundColor: ['#D97706', '#002240', '#0D9488'],
           borderWidth: 2,
           borderColor: '#FFFFFF'
         }]
       },
-
       options: {
         responsive: true,
         maintainAspectRatio: false,
@@ -1762,12 +1829,15 @@ function dashView() {
         onClick: (evt, els) => {
           if (!els.length) return;
           const i = els[0].index;
-          if (i === 0) openDrillModal('Status: OPEN (ON-TIME)', onTimeOpenList);
+          if (i === 0) openDrillModal('Status: OPEN', onTimeOpenList);
           else if (i === 1) openDrillModal('Status: OVERDUE', overdueList);
           else openDrillModal('Status: CLOSED', closedList);
         },
         plugins: {
-          legend: { position: 'right' },
+          legend: {
+            position: 'right',
+            labels: { usePointStyle: true, pointStyle: 'circle', boxWidth: 9, font: { size: 11.5, weight: '600' } }
+          },
           datalabels: {
             display: ctx => Number(ctx.dataset.data[ctx.dataIndex]) > 0,
             color: '#FFFFFF',
@@ -1778,21 +1848,21 @@ function dashView() {
       }
     });
 
-    // 4. Area (Open vs Closed)
+    // 4. Area (Open vs Closed - Bar Lebar & Proporsional)
     const areaGrp = groupOpenClosed(rows, 'area');
     const areaKeys = Object.keys(areaGrp);
     drawChart('area', '#chArea', {
       type: 'bar',
-      data: { labels: areaKeys, datasets: makeStackedDatasets(areaKeys, areaGrp) },
+      data: { labels: areaKeys, datasets: makeStackedDatasets(areaKeys, areaGrp, false) },
       options: buildStackedOpts(false, areaKeys, areaGrp, 'Area')
     });
 
-    // 5. Item Finding (Open vs Closed)
+    // 5. Item Finding (Open vs Closed - Bar Lebar & Proporsional)
     const itemGrp = groupOpenClosed(rows, 'item');
     const itemKeys = Object.keys(itemGrp);
     drawChart('item', '#chItem', {
       type: 'bar',
-      data: { labels: itemKeys, datasets: makeStackedDatasets(itemKeys, itemGrp) },
+      data: { labels: itemKeys, datasets: makeStackedDatasets(itemKeys, itemGrp, false) },
       options: buildStackedOpts(false, itemKeys, itemGrp, 'Item Finding')
     });
 
@@ -1801,9 +1871,10 @@ function dashView() {
     const uicKeys = Object.keys(uicGrp);
     drawChart('uic', '#chUic', {
       type: 'bar',
-      data: { labels: uicKeys, datasets: makeStackedDatasets(uicKeys, uicGrp) },
+      data: { labels: uicKeys, datasets: makeStackedDatasets(uicKeys, uicGrp, true) },
       options: buildStackedOpts(true, uicKeys, uicGrp, 'Unit (UIC)')
     });
+
 
     // Matriks Breakdown per Unit (Total, Open, Closed, Overdue, Repetitive Unit & Global)
     const unitStats = {};
@@ -1849,18 +1920,27 @@ function dashView() {
               ${unitRows.map(st => {
                 const topKat = Object.entries(st.kats).sort((a, b) => b[1] - a[1])[0];
                 const rateU = st.all.length ? Math.round((st.closed.length / st.all.length) * 100) : 0;
+                const scaleColor = rateU === 100 ? '#0D9488' : rateU >= 70 ? '#0284C7' : rateU >= 40 ? '#D97706' : '#64748B';
                 return `
                   <tr>
                     <td><button type="button" class="s unit-drill" data-u="${esc(st.unit)}" data-m="all" style="padding:4px 10px;font-weight:800;color:var(--navy)">${esc(st.unit)}</button></td>
                     <td style="text-align:center"><button type="button" class="s unit-drill" data-u="${esc(st.unit)}" data-m="all" style="padding:3px 10px;font-weight:800">${st.all.length}</button></td>
-                    <td style="text-align:center"><button type="button" class="d unit-drill" data-u="${esc(st.unit)}" data-m="open" style="padding:3px 10px">${st.open.length}</button></td>
-                    <td style="text-align:center"><button type="button" class="ex unit-drill" data-u="${esc(st.unit)}" data-m="closed" style="padding:3px 10px">${st.closed.length} (${rateU}%)</button></td>
-                    <td style="text-align:center"><button type="button" class="s unit-drill" data-u="${esc(st.unit)}" data-m="overdue" style="padding:3px 10px;color:#b91c1c;font-weight:700">${st.overdue.length}</button></td>
+                    <td style="text-align:center"><button type="button" class="s unit-drill" data-u="${esc(st.unit)}" data-m="open" style="padding:3px 10px;background:#FEF3C7;color:#92400E;border-color:#FDE68A;font-weight:700">${st.open.length}</button></td>
+                    <td style="text-align:center">
+                      <div class="unit-drill scale-bar-wrap" data-u="${esc(st.unit)}" data-m="closed" title="Klik untuk melihat detail Closed">
+                        <span style="font-size:11.5px;font-weight:800;color:${scaleColor}">${st.closed.length}/${st.all.length} (${rateU}%)</span>
+                        <div class="scale-bar-track">
+                          <div class="scale-bar-fill" style="width:${rateU}%;background:${scaleColor}"></div>
+                        </div>
+                      </div>
+                    </td>
+                    <td style="text-align:center"><button type="button" class="s unit-drill" data-u="${esc(st.unit)}" data-m="overdue" style="padding:3px 10px;color:#002240;font-weight:700">${st.overdue.length}</button></td>
                     <td style="text-align:center"><button type="button" class="s unit-drill" data-u="${esc(st.unit)}" data-m="repUnit" style="padding:3px 10px;color:#7c3aed;font-weight:700">${st.repUnit.length}</button></td>
                     <td style="text-align:center"><button type="button" class="s unit-drill" data-u="${esc(st.unit)}" data-m="repAny" style="padding:3px 10px;color:#9d174d;font-weight:700">${st.repAny.length}</button></td>
                     <td style="font-size:12px">${topKat ? `<b>${esc(topKat[0])}</b> (${topKat[1]})` : '-'}</td>
                   </tr>`;
               }).join('')}
+
             </tbody>
           </table>
         </div>`;
@@ -2005,15 +2085,23 @@ function adminView() {
 
       if (isDesktop()) {
         $('#adminUserList').innerHTML = `
-          <div class="tbl-wrap">
-            <table class="data-tbl">
+          <div class="tbl-wrap" style="overflow-x:hidden">
+            <table class="data-tbl compact-tbl">
+              <colgroup>
+                <col style="width:92px">
+                <col style="width:28%">
+                <col style="width:86px">
+                <col style="width:24%">
+                <col style="width:130px">
+                <col style="width:124px">
+              </colgroup>
               <thead>
                 <tr>
                   <th>NIP</th>
                   <th>Nama Lengkap</th>
-                  <th>Unit / Div</th>
+                  <th>Unit</th>
                   <th>Role Akses</th>
-                  <th>Status Akun</th>
+                  <th>Status</th>
                   <th style="text-align:right">Aksi</th>
                 </tr>
               </thead>
@@ -2022,24 +2110,24 @@ function adminView() {
                   const roleCls = u.r === 'admin' ? 'pill-admin' : u.r === 'responder' ? 'pill-responder' : 'pill-inspector';
                   return `
                     <tr class="${u.st === 'pending' ? 'row-pending' : ''}">
-                      <td><b>${esc(u.nip)}</b></td>
-                      <td><b>${esc(u.n)}</b></td>
+                      <td style="white-space:nowrap"><b>${esc(u.nip)}</b></td>
+                      <td style="white-space:normal;word-break:break-word"><b>${esc(u.n)}</b></td>
                       <td><span class="pill pill-admin">${esc(u.div || '-')}</span></td>
                       <td><span class="pill ${roleCls}">${esc(ROLE_LABELS[u.r] || u.r)}</span></td>
                       <td>
                         ${u.st === 'pending'
-                          ? '<span class="pill pill-pending">MENUNGGU ACC</span>'
+                          ? '<span class="pill pill-pending">PENDING ACC</span>'
                           : '<span class="pill pill-active">AKTIF</span>'}
-                        ${u.mustChange ? '<div style="font-size:10.5px;color:#00529B;font-weight:700;margin-top:2px">WAJIB GANTI PASSWORD</div>' : ''}
+                        ${u.mustChange ? '<div style="font-size:10px;color:#00529B;font-weight:700;margin-top:2px">GANTI PW</div>' : ''}
                       </td>
                       <td style="text-align:right;white-space:nowrap">
-                        ${u.st === 'pending' ? `
-                          <button type="button" class="ex" data-acc="${esc(u.nip)}" style="background:var(--green-soft);color:var(--green-text);border-color:#86efac;margin-right:4px">
-                            ${ICO.check}<span>ACC Akun</span>
-                          </button>` : `
-                          <button type="button" class="s" data-edit="${esc(u.nip)}" style="margin-right:4px">Edit Role</button>
-                          <button type="button" class="ex" data-rst="${esc(u.nip)}" style="margin-right:4px">Reset PW</button>`}
-                        <button type="button" class="d" data-del="${esc(u.nip)}">Hapus</button>
+                        <div style="display:inline-flex;gap:5px;align-items:center;justify-content:flex-end">
+                          ${u.st === 'pending' ? `
+                            <button type="button" class="act-icon-btn acc" data-acc="${esc(u.nip)}" title="Setujui (ACC) Akun">${ICO.check}</button>` : `
+                            <button type="button" class="act-icon-btn" data-edit="${esc(u.nip)}" title="Edit Role & Unit">${ICO.edit}</button>
+                            <button type="button" class="act-icon-btn rst" data-rst="${esc(u.nip)}" title="Reset Password">${ICO.key}</button>`}
+                          <button type="button" class="act-icon-btn del" data-del="${esc(u.nip)}" title="Hapus Pengguna">${ICO.trash}</button>
+                        </div>
                       </td>
                     </tr>`;
                 }).join('')}
@@ -2047,6 +2135,7 @@ function adminView() {
             </table>
           </div>`;
       } else {
+
         $('#adminUserList').innerHTML = filtered.map(u => {
           const roleCls = u.r === 'admin' ? 'pill-admin' : u.r === 'responder' ? 'pill-responder' : 'pill-inspector';
           return `
@@ -2249,10 +2338,24 @@ function adminView() {
   });
 }
 
+// Auto-Sync Background setiap 30 detik (tanpa mengganggu user yang sedang membuka modal/form)
+setInterval(async () => {
+  if (document.hidden) return;
+  if ($('#md') || $('#fbMd') || $('#authMd') || $('#subMd') || $('#expOptMd')) return;
+  if (view === 'in') return;
+  try {
+    const changed = await loadAll();
+    if (changed && (view === 'dash' || view === 'list')) {
+      ({ dash: dashView, list: listView })[view]();
+    }
+  } catch (e) {}
+}, 30000);
+
 // Init App (Langsung buka Dashboard View Only tanpa wajib login)
 (async () => {
   hdr();
   nav();
+  requestAdminNotifyPermission();
   if (me && me.mustChange) {
     forceChangePasswordView();
     return;
