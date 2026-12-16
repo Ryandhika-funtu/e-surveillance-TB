@@ -227,6 +227,7 @@ button.ex{background:var(--accent-soft);color:#0F766E;border-color:#99F6E4}
 .pill-pending{background:var(--amber-soft);color:#B45309}
 .pill-active{background:#ECFDF5;color:#047857}
 .pill-due{background:var(--red-soft);color:var(--red-text)}
+.pill-rep{background:#F3E8FF;color:#6B21A8;border:1px solid #D8B4FE}
 
 /* Dashboard KPI, Charts & Leaderboard */
 .kpi-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:14px}
@@ -234,6 +235,8 @@ button.ex{background:var(--accent-soft);color:#0F766E;border-color:#99F6E4}
   background:#fff;border:1px solid var(--border);border-top:4px solid var(--navy);
   border-radius:var(--radius);padding:13px 14px;box-shadow:var(--shadow-sm);
 }
+.kpi-card.kpi-click{cursor:pointer;transition:transform .12s,box-shadow .15s,border-color .15s}
+.kpi-card.kpi-click:hover{transform:translateY(-2px);box-shadow:var(--shadow-md);border-color:var(--blue)}
 .kpi-card small{display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
 .kpi-val{font-size:24px;font-weight:800;color:var(--navy);margin-top:4px;line-height:1.1}
 .kpi-sub{font-size:11px;color:var(--muted);margin-top:4px}
@@ -245,6 +248,8 @@ button.ex{background:var(--accent-soft);color:#0F766E;border-color:#99F6E4}
   display:flex;align-items:center;justify-content:space-between;gap:10px;
   padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:#F8FAFC;
 }
+.rank-item.rank-click{cursor:pointer;transition:background .15s,border-color .15s}
+.rank-item.rank-click:hover{background:#EFF6FF;border-color:var(--blue)}
 .rank-pos{
   width:28px;height:28px;border-radius:50%;background:#E2E8F0;color:var(--navy);
   font-weight:800;font-size:12px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;
