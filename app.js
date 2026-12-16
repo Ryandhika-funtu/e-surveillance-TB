@@ -323,8 +323,10 @@ function authModal(noticeMsg = '', onSuccess = null) {
           <form id="regForm" autocomplete="off">
             <label>NIP (ID / Nopeg) <span style="color:var(--red)">*</span>
               <input id="rNip" placeholder="CONTOH: 583453" required>
+              <small id="rNipStatus" style="display:block;margin-top:4px;font-size:11.5px;font-weight:600"></small>
             </label>
             <label>Nama Lengkap <span style="color:var(--red)">*</span>
+
               <input id="rName" placeholder="NAMA LENGKAP SESUAI ID" required>
             </label>
             <label>Unit (Division - 2 atau 3 Huruf) <span style="color:var(--red)">*</span>
@@ -345,9 +347,10 @@ function authModal(noticeMsg = '', onSuccess = null) {
             </label>
             <div class="row" style="margin-top:14px;margin-bottom:0">
               <button type="button" class="s" id="closeAuth" style="flex:1">Batal</button>
-              <button type="submit" class="p" style="flex:1">Kirim Pendaftaran</button>
+              <button type="submit" class="p" id="btnRegSubmit" style="flex:1">Kirim Pendaftaran</button>
             </div>
           </form>
+
         `}
       </div>`;
 
@@ -392,12 +395,68 @@ function authModal(noticeMsg = '', onSuccess = null) {
         });
       };
     } else {
-      $('#rNip').oninput = e => e.target.value = e.target.value.replace(/\s+/g, '').toUpperCase();
+      let nipCheckTimer = null;
+      let nipTaken = false;
+      let lastCheckedNip = '';
+
+      const verifyNipLive = async () => {
+        const val = $('#rNip').value.replace(/\s+/g, '').toUpperCase();
+        const stEl = $('#rNipStatus');
+        const subBtn = $('#btnRegSubmit');
+        if (!val || val.length < 4) {
+          nipTaken = false;
+          lastCheckedNip = '';
+          if (stEl) stEl.textContent = '';
+          if (subBtn) subBtn.disabled = false;
+          return;
+        }
+        if (val === lastCheckedNip) return;
+        lastCheckedNip = val;
+        if (stEl) {
+          stEl.style.color = 'var(--muted)';
+          stEl.textContent = 'Memeriksa ketersediaan NIP...';
+        }
+        try {
+          const chk = await api('check_nip', { nip: val });
+          if ($('#rNip').value.replace(/\s+/g, '').toUpperCase() !== val) return;
+          if (chk && chk.exists) {
+            nipTaken = true;
+            if (stEl) {
+              stEl.style.color = 'var(--red)';
+              stEl.textContent = chk.st === 'pending'
+                ? `NIP ${val} sudah terdaftar dan sedang menunggu ACC Admin.`
+                : `NIP ${val} sudah terdaftar! Silakan langsung login di tab Masuk.`;
+            }
+            if (subBtn) subBtn.disabled = true;
+          } else {
+            nipTaken = false;
+            if (stEl) {
+              stEl.style.color = 'var(--green)';
+              stEl.textContent = `NIP ${val} tersedia.`;
+            }
+            if (subBtn) subBtn.disabled = false;
+          }
+        } catch (err) {
+          nipTaken = false;
+          if (stEl) stEl.textContent = '';
+          if (subBtn) subBtn.disabled = false;
+        }
+      };
+
+      $('#rNip').oninput = e => {
+        e.target.value = e.target.value.replace(/\s+/g, '').toUpperCase();
+        nipTaken = false;
+        clearTimeout(nipCheckTimer);
+        nipCheckTimer = setTimeout(verifyNipLive, 450);
+      };
+      $('#rNip').onblur = verifyNipLive;
       $('#rDiv').oninput = e => e.target.value = e.target.value.replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
       $('#regForm').onsubmit = e => {
         e.preventDefault();
         run(async () => {
+          if (nipTaken) throw new Error('NIP sudah terdaftar, silakan langsung login di tab Masuk');
           if (!/^[A-Z]{2,3}$/.test($('#rDiv').value)) throw new Error('Unit (Division) harus 2 atau 3 huruf');
+
           if ($('#rPw').value !== $('#rPw2').value) throw new Error('Konfirmasi password tidak cocok');
           await api('register', {
             nip: $('#rNip').value.trim().toUpperCase(),
