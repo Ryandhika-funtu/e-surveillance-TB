@@ -435,19 +435,19 @@ function inputView() {
     ov.innerHTML = `
       <div class="sub-box">
         <h3>Tambah UIC Baru</h3>
-        <p style="font-size:12px;color:var(--muted)">Spasi akan dihapus otomatis dan dicegah dari duplikasi.</p>
-        <input id="newMasterInp" placeholder="Contoh: TBR / TBP / QUALITY" autocomplete="off">
+        <p style="font-size:12px;color:var(--muted)">Wajib tepat 3 huruf kapital (tanpa angka/spasi) dan dicegah dari duplikasi.</p>
+        <input id="newMasterInp" maxlength="3" placeholder="Contoh: TBR / TBP / TBQ" style="text-transform:uppercase" autocomplete="off">
         <div class="row" style="margin-top:12px">
           <button type="button" class="s" id="cancelM" style="flex:1">Batal</button>
           <button type="button" class="p" id="saveM" style="flex:1">Simpan</button>
         </div>
       </div>`;
     document.body.append(ov);
-    $('#newMasterInp').oninput = e => { e.target.value = e.target.value.replace(/\s+/g, '').toUpperCase(); };
+    $('#newMasterInp').oninput = e => { e.target.value = e.target.value.replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3); };
     $('#cancelM').onclick = () => ov.remove();
     $('#saveM').onclick = () => run(async () => {
-      const clean = $('#newMasterInp').value.replace(/\s+/g, '').toUpperCase();
-      if (!clean) throw new Error('UIC wajib diisi');
+      const clean = $('#newMasterInp').value.replace(/[^A-Za-z]/g, '').toUpperCase();
+      if (!/^[A-Z]{3}$/.test(clean)) throw new Error('UIC harus tepat 3 huruf');
       const updatedList = await api('add_master', { type: 'uic', val: clean });
       state.uics = updatedList;
       $('#f_uic').innerHTML = `<option value="">-- Pilih UIC --</option>` +
