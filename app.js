@@ -1016,19 +1016,26 @@ function dashView() {
 
     const ov = document.createElement('div');
     ov.id = 'md';
+    document.body.style.overflow = 'hidden';
+    const closeDrill = () => {
+      document.body.style.overflow = '';
+      ov.remove();
+    };
+
     ov.innerHTML = `
-      <div class="sheet" style="max-width:920px">
-        <div class="row" style="justify-content:space-between;align-items:flex-start;margin-bottom:10px">
-          <div>
+      <div class="sheet drill-sheet" style="max-width:920px;display:flex;flex-direction:column;overflow:hidden;padding:0">
+        <div class="drill-head">
+          <div style="min-width:0">
             <h3 style="margin:0">${esc(title)}</h3>
             <small style="color:var(--muted)">${esc(subtitle || `Menampilkan ${items.length} temuan`)}</small>
           </div>
-          <button type="button" class="s" id="closeDrillTop" style="padding:6px 12px">Tutup</button>
+          <button type="button" class="s" id="closeDrillTop" style="padding:6px 12px;flex-shrink:0">Tutup</button>
         </div>
 
-        ${!items.length ? '<div style="padding:16px 0;color:var(--muted)">Tidak ada data temuan pada pilihan ini.</div>' : `
-          <div class="tbl-wrap" style="max-height:62vh;overflow:auto">
-            <table class="data-tbl" style="min-width:680px">
+        <div class="drill-body">
+          ${!items.length ? '<div style="padding:16px 0;color:var(--muted)">Tidak ada data temuan pada pilihan ini.</div>' : `
+            <div class="tbl-wrap drill-tbl-wrap">
+              <table class="data-tbl" style="min-width:680px">
               <thead>
                 <tr>
                   <th>ID &amp; Tanggal</th>
@@ -1077,10 +1084,11 @@ function dashView() {
             </table>
           </div>
         `}
+        </div>
       </div>`;
     document.body.append(ov);
-    $('#closeDrillTop').onclick = () => ov.remove();
-    ov.onclick = e => { if (e.target === ov) ov.remove(); };
+    $('#closeDrillTop').onclick = closeDrill;
+    ov.onclick = e => { if (e.target === ov) closeDrill(); };
   };
 
   const allUnits = Array.from(new Set([
