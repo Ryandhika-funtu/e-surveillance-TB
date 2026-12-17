@@ -25,6 +25,7 @@ const ICO = {
   dl: `<svg class="ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
   excel: `<svg class="ico ico-lg" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 13l6 6"/><path d="M15 13l-6 6"/></svg>`,
   pdf: `<svg class="ico ico-lg" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M8 16v-4h2a1.5 1.5 0 0 1 0 3H8"/><path d="M14 16v-4h1.5a1.5 1.5 0 0 1 0 3H14"/></svg>`,
+  ppt: `<svg class="ico ico-lg" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><rect x="8" y="13" width="8" height="4" rx="1"/></svg>`,
   search: `<svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`,
   tbl: `<svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="9" x2="9" y2="21"/></svg>`,
   card: `<svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/></svg>`,
@@ -1666,9 +1667,11 @@ function dashView() {
           <small style="color:var(--muted)">Klik KPI, Bar Open/Closed, Top 3, atau sel tabel Unit untuk melihat detail temuan</small>
         </div>
         <div class="row" style="margin:0">
+          ${me && me.r === 'admin' ? `<button type="button" class="btn-sq ppt" id="dashPpt" title="Generate Executive Summary PPT (AI)">${ICO.ppt}</button>` : ''}
           <button type="button" class="btn-sq xlsx" id="dashXlsx" title="Export Excel">${ICO.excel}</button>
           <button type="button" class="btn-sq pdf" id="dashPdf" title="Export PDF">${ICO.pdf}</button>
         </div>
+
       </div>
 
       <div class="dash-filter-bar">
@@ -2393,9 +2396,30 @@ function dashView() {
   $('#btnToggleInsp').onclick = () => { showAllInspector = !showAllInspector; renderDash(); };
   $('#btnToggleResp').onclick = () => { showAllResponder = !showAllResponder; renderDash(); };
 
+  if ($('#dashPpt')) {
+    $('#dashPpt').onclick = () => run(async () => {
+      const pSel = $('#dPeriod');
+      const periodLabel = pSel && pSel.options[pSel.selectedIndex] ? pSel.options[pSel.selectedIndex].text : 'SEMUA DATA';
+      toast('Menyusun Executive Summary dengan Gemini 3.5 Flash...');
+      const res = await api('generate_ppt', {
+        ids: lastFilteredRows.map(x => x.id),
+        periodLabel
+      });
+      const bin = atob(res.base64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([bytes], { type: res.mimeType }));
+      a.download = res.fileName;
+      a.click();
+      toast('File ' + res.fileName + ' berhasil diunduh');
+    });
+  }
+
   $('#dashXlsx').onclick = () => promptExportModal('xlsx', lastFilteredRows.map(x => x.id), state.findings.length);
   $('#dashPdf').onclick = () => promptExportModal('pdf', lastFilteredRows.map(x => x.id), state.findings.length);
 }
+
 
 
 // ----------------------------------------------------------------------------
