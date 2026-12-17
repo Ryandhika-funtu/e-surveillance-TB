@@ -141,6 +141,13 @@ input[type="checkbox"].sel-f{
   border:1px solid #FCA5A5;
 }
 .btn-sq.pdf:hover:not(:disabled){background:#FECACA}
+.btn-sq.ppt{
+  background:#FFEDD5;
+  color:#C2410C;
+  border:1px solid #FDBA74;
+}
+.btn-sq.ppt:hover:not(:disabled){background:#FED7AA}
+
 
 /* View Switcher (Table / Card Segmented Control) */
 .view-switch{
