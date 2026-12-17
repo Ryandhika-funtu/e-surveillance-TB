@@ -2396,25 +2396,57 @@ function dashView() {
   $('#btnToggleInsp').onclick = () => { showAllInspector = !showAllInspector; renderDash(); };
   $('#btnToggleResp').onclick = () => { showAllResponder = !showAllResponder; renderDash(); };
 
-  if ($('#dashPpt')) {
-    $('#dashPpt').onclick = () => run(async () => {
-      const pSel = $('#dPeriod');
-      const periodLabel = pSel && pSel.options[pSel.selectedIndex] ? pSel.options[pSel.selectedIndex].text : 'SEMUA DATA';
-      toast('Menyusun Executive Summary dengan Gemini 3.5 Flash...');
-      const res = await api('generate_ppt', {
-        ids: lastFilteredRows.map(x => x.id),
-        periodLabel
+    if ($('#dashPpt')) {
+    $('#dashPpt').onclick = () => {
+      // Buka tab baru langsung saat klik agar tidak diblokir popup blocker iOS Safari
+      const pdfWin = window.open('', '_blank');
+      if (pdfWin) {
+        pdfWin.document.write(
+          '<title>Menyusun Executive Summary...</title>' +
+          '<div style="font-family:Inter,system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;color:#002240;background:#f1f5f9;">' +
+          '<div style="text-align:center;padding:20px;"><b>Menyusun Executive Summary PDF...</b><br><small style="color:#64748b;">Mohon tunggu sebentar, jangan tutup tab ini.</small></div></div>'
+        );
+      }
+
+      run(async () => {
+        try {
+          const pSel = $('#dPeriod');
+          const periodLabel = pSel && pSel.options[pSel.selectedIndex] ? pSel.options[pSel.selectedIndex].text : 'SEMUA DATA';
+          toast('Menyusun Executive Summary dengan Gemini 3.5 Flash...');
+          const res = await api('generate_ppt', {
+            ids: lastFilteredRows.map(x => x.id),
+            periodLabel
+          });
+          const bin = atob(res.base64);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          const pdfUrl = URL.createObjectURL(new Blob([bytes], { type: res.mimeType || 'application/pdf' }));
+
+          // 1. Trigger download otomatis (di desktop langsung terunduh)
+          const a = document.createElement('a');
+          a.href = pdfUrl;
+          a.download = res.fileName || 'eSurveillance_TB_Summary.pdf';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+
+          // 2. Tampilkan di tab/jendela baru (halaman web app tetap aktif)
+          if (pdfWin && !pdfWin.closed) {
+            pdfWin.location.href = pdfUrl;
+          } else {
+            window.open(pdfUrl, '_blank', 'noopener,noreferrer');
+          }
+
+          setTimeout(() => URL.revokeObjectURL(pdfUrl), 60000);
+          toast('PDF berhasil dibuat & dibuka di tab baru');
+        } catch (err) {
+          if (pdfWin && !pdfWin.closed) pdfWin.close();
+          throw err;
+        }
       });
-      const bin = atob(res.base64);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([bytes], { type: res.mimeType }));
-      a.download = res.fileName;
-      a.click();
-      toast('File ' + res.fileName + ' berhasil diunduh');
-    });
+    };
   }
+
 
   $('#dashXlsx').onclick = () => promptExportModal('xlsx', lastFilteredRows.map(x => x.id), state.findings.length);
   $('#dashPdf').onclick = () => promptExportModal('pdf', lastFilteredRows.map(x => x.id), state.findings.length);
