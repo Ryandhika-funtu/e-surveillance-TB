@@ -922,6 +922,179 @@ function openFeedbackModal(ids, onDone = null) {
   });
 }
 
+function canEditFinding(f) {
+  if (!me || !f) return false;
+  if (me.r === 'admin') return true;
+  const cbyUpper = String(f.cby || '').trim().toUpperCase();
+  const nipUpper = String(me.nip || '').trim().toUpperCase();
+  return cbyUpper.startsWith(nipUpper + ' ') || cbyUpper.startsWith(nipUpper + '-');
+}
+
+function openEditFindingModal(f, onDone = null) {
+  if (!canEditFinding(f)) {
+    toast('Akses ditolak: Hanya pembuat finding atau Administrator yang dapat mengedit');
+    return;
+  }
+  const prev = $('#editFMd');
+  if (prev) prev.remove();
+
+  let edPhoto = '';
+  let edSub = String(f.sub || '').trim().toUpperCase();
+  const katKeys = Object.keys(state.katMap || {});
+  const curKat = String(f.kat || '').trim().toUpperCase();
+  if (curKat && !katKeys.includes(curKat)) katKeys.unshift(curKat);
+
+  const uicList = Array.from(new Set([...(state.uics || []), String(f.uic || '').trim().toUpperCase()].filter(Boolean))).sort();
+
+  const ov = document.createElement('div');
+  ov.id = 'editFMd';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.6);backdrop-filter:blur(2px);z-index:66;display:flex;align-items:center;justify-content:center;padding:16px';
+  ov.innerHTML = `
+    <div class="sheet" style="max-width:620px">
+      <h3>Edit Finding (${esc(f.id)})</h3>
+      <p style="font-size:12px;color:var(--muted);margin-top:-6px;margin-bottom:12px">
+        Dibuat oleh: <b>${esc(f.cby || '-')}</b> &bull; Tanggal: <b>${esc(fmtDateEn(f.sdate))}</b>
+      </p>
+
+      <label>Foto Temuan (Kosongkan jika tidak ingin mengganti foto)
+        <input type="file" id="edCam" accept="image/*" capture="environment" hidden>
+        <input type="file" id="edGal" accept="image/*" hidden>
+        <div class="photo-box" id="edPhotoBox" style="margin-top:6px"></div>
+      </label>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <label>Area <span style="color:var(--red)">*</span>
+          <select id="ed_area">
+            ${AREA_DEFAULTS.map(a => `<option value="${esc(a)}" ${a === f.area ? 'selected' : ''}>${esc(a)}</option>`).join('')}
+          </select>
+        </label>
+        <label>A/C Reg (Maks. 9 Karakter) <span style="color:var(--red)">*</span>
+          <input id="ed_ac" type="text" maxlength="9" value="${esc(f.ac || '')}">
+        </label>
+      </div>
+
+      <label>Detail Area
+        <input id="ed_darea" type="text" value="${esc(f.darea || '')}">
+      </label>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <label>Item Finding <span style="color:var(--red)">*</span>
+          <select id="ed_item">
+            ${ITEM_FINDINGS.map(it => `<option value="${esc(it)}" ${it === f.item ? 'selected' : ''}>${esc(it)}</option>`).join('')}
+          </select>
+        </label>
+        <label>UIC (Unit yang Dituju) <span style="color:var(--red)">*</span>
+          <select id="ed_uic">
+            ${uicList.map(u => `<option value="${esc(u)}" ${u === f.uic ? 'selected' : ''}>${esc(u)}</option>`).join('')}
+          </select>
+        </label>
+      </div>
+
+      <label>Kategori <span style="color:var(--red)">*</span>
+        <select id="ed_kat">
+          ${katKeys.map(k => `<option value="${esc(k)}" ${k === curKat ? 'selected' : ''}>${esc(k)}</option>`).join('')}
+        </select>
+      </label>
+
+      <div id="edKatTableBox" style="margin-bottom:12px"></div>
+
+      <label>Deskripsi Temuan
+        <textarea id="ed_desc" rows="3">${esc(f.desc || '')}</textarea>
+      </label>
+
+      <div class="row" style="margin-top:14px;margin-bottom:0">
+        <button type="button" class="s" id="btnCancelEditF" style="flex:1">Batal</button>
+        <button type="button" class="p" id="btnSaveEditF" style="flex:1">Simpan Perubahan</button>
+      </div>
+    </div>`;
+  document.body.append(ov);
+
+  const renderEdPhoto = () => {
+    const box = ov.querySelector('#edPhotoBox');
+    const previewUrl = edPhoto || f.photo || '';
+    box.innerHTML = previewUrl
+      ? `<div class="photo-preview"><img src="${previewUrl}" alt="Foto Temuan"></div>
+         <div class="photo-actions" style="margin-top:8px">
+           <button type="button" class="s" id="btnEdCam">${ICO.cam}<span>Foto Ulang</span></button>
+           <button type="button" class="s" id="btnEdGal">${ICO.gal}<span>Ganti Galeri</span></button>
+         </div>`
+      : `<div class="photo-actions">
+           <button type="button" class="s" id="btnEdCam">${ICO.cam}<span>Ambil Foto</span></button>
+           <button type="button" class="s" id="btnEdGal">${ICO.gal}<span>Upload Galeri</span></button>
+         </div>`;
+    ov.querySelector('#btnEdCam').onclick = () => ov.querySelector('#edCam').click();
+    ov.querySelector('#btnEdGal').onclick = () => ov.querySelector('#edGal').click();
+  };
+  renderEdPhoto();
+
+  const onEdFile = async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    edPhoto = await compressImage(file);
+    renderEdPhoto();
+    e.target.value = '';
+  };
+  ov.querySelector('#edCam').onchange = onEdFile;
+  ov.querySelector('#edGal').onchange = onEdFile;
+
+  const renderEdKatTable = katVal => {
+    const rows = (state.katMap && state.katMap[katVal]) ? state.katMap[katVal] : (edSub ? [edSub] : []);
+    const box = ov.querySelector('#edKatTableBox');
+    if (!rows.length) { box.innerHTML = ''; return; }
+    const idx = Math.max(0, katKeys.indexOf(katVal));
+    box.innerHTML = `
+      <div style="font-size:11.5px;font-weight:600;color:var(--muted);margin-bottom:4px">Sub-Item / Checklist:</div>
+      <div class="kat-tbl-wrap kat-theme-${idx % 5}">
+        <table class="kat-tbl">
+          <thead><tr><th style="width:40px">No</th><th>Item Checklist (${esc(katVal)})</th></tr></thead>
+          <tbody>
+            ${rows.map((txt, i) => {
+              const up = String(txt).toUpperCase();
+              return `<tr data-sub="${esc(up)}" class="${up === edSub ? 'sel-sub' : ''}"><td>${i + 1}</td><td>${esc(up)}</td></tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>`;
+    box.querySelectorAll('tbody tr').forEach(tr => {
+      tr.onclick = () => {
+        box.querySelectorAll('tbody tr').forEach(r => r.classList.remove('sel-sub'));
+        tr.classList.add('sel-sub');
+        edSub = tr.dataset.sub;
+      };
+    });
+  };
+  renderEdKatTable(curKat);
+  ov.querySelector('#ed_kat').onchange = e => {
+    edSub = '';
+    renderEdKatTable(e.target.value);
+  };
+  ov.querySelector('#ed_ac').oninput = e => {
+    e.target.value = e.target.value.replace(/\s+/g, '').toUpperCase().slice(0, 9);
+  };
+
+  ov.querySelector('#btnCancelEditF').onclick = () => ov.remove();
+  ov.querySelector('#btnSaveEditF').onclick = () => run(async () => {
+    if (!ov.querySelector('#ed_kat').value || !edSub) throw new Error('Pilih Kategori dan Sub-Item checklist');
+    await api('edit_finding', {
+      id: f.id,
+      photo: edPhoto,
+      area: ov.querySelector('#ed_area').value.toUpperCase(),
+      darea: ov.querySelector('#ed_darea').value.trim().toUpperCase(),
+      ac: ov.querySelector('#ed_ac').value.trim().toUpperCase(),
+      item: ov.querySelector('#ed_item').value.toUpperCase(),
+      kat: ov.querySelector('#ed_kat').value.trim().toUpperCase(),
+      sub: edSub.trim().toUpperCase(),
+      desc: ov.querySelector('#ed_desc').value.trim().toUpperCase(),
+      uic: ov.querySelector('#ed_uic').value.trim().toUpperCase()
+    });
+    await loadAll();
+    ov.remove();
+    toast(`Finding ${f.id} berhasil diperbarui`);
+    if (typeof onDone === 'function') onDone();
+    else go(view);
+  });
+}
+
 function renderFindingCardHtml(f, { today, repInfo, canRespond, canInteractOpen, selectedIds = null, allowCheckbox = false }) {
   const sDisp = fmtDateEn(f.sdate);
   const dIso = parseIsoDate(f.ddate);
@@ -930,6 +1103,7 @@ function renderFindingCardHtml(f, { today, repInfo, canRespond, canInteractOpen,
   const isDueToday = f.status === 'OPEN' && dIso === today;
   const repStat = repInfo.byId[f.id] || null;
   const clickable = canInteractOpen && f.status === 'OPEN';
+  const editable = canEditFinding(f);
   const itemCls = getItemBadgeClass(f.item);
 
   return `
@@ -969,6 +1143,7 @@ function renderFindingCardHtml(f, { today, repInfo, canRespond, canInteractOpen,
       <div style="font-size:12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
         <span>UIC: <b>${esc(f.uic)}</b> &bull; Inspector: <b>${esc(f.cby || '-')}</b>${f.div ? ` &bull; Unit Respon: <b>${esc(f.div)}</b>` : ''}</span>
         <span style="display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap">
+          ${editable ? `<button type="button" class="s btn-edit-finding" data-edit-id="${esc(f.id)}" style="padding:4px 10px;font-size:11.5px">${ICO.edit}<span>Edit</span></button>` : ''}
           ${clickable ? `<b style="color:var(--blue);font-size:12px">${me ? 'Ketuk kartu untuk tindak lanjut &rarr;' : 'Login untuk tindak lanjut &rarr;'}</b>` : ''}
           ${f.photo ? `<a href="${esc(f.photo)}" target="_blank" class="photo-pill-btn temuan">${ICO.cam}<span>Foto Temuan</span></a>` : ''}
           ${f.fbphoto ? `<a href="${esc(f.fbphoto)}" target="_blank" class="photo-pill-btn perbaikan">${ICO.gal}<span>Foto Perbaikan</span></a>` : ''}
@@ -981,6 +1156,7 @@ function renderFindingCardHtml(f, { today, repInfo, canRespond, canInteractOpen,
         </div>` : ''}
     </div>`;
 }
+
 
 // ----------------------------------------------------------------------------
 // LIST FINDINGS, FILTERS, SORTABLE TABLE / CARD & FEEDBACK
@@ -1168,6 +1344,7 @@ function listView() {
                     </td>
                     <td>
                       <div style="display:flex;flex-direction:column;gap:5px;align-items:flex-start">
+                        ${canEditFinding(f) ? `<button type="button" class="s btn-edit-finding" data-edit-id="${esc(f.id)}" style="padding:4px 9px;font-size:11px">${ICO.edit}<span>Edit</span></button>` : ''}
                         ${f.photo ? `<a href="${esc(f.photo)}" target="_blank" class="photo-pill-btn temuan">${ICO.cam}<span>Temuan</span></a>` : '<span style="color:var(--muted)">-</span>'}
                         ${f.fbphoto ? `<a href="${esc(f.fbphoto)}" target="_blank" class="photo-pill-btn perbaikan">${ICO.gal}<span>Perbaikan</span></a>` : ''}
                       </div>
@@ -1192,6 +1369,14 @@ function listView() {
       ).join('');
     }
 
+    $('#findingList').querySelectorAll('.btn-edit-finding').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation();
+        const target = state.findings.find(x => x.id === btn.dataset.editId);
+        if (target) openEditFindingModal(target, () => listView());
+      };
+    });
+
     $('#findingList').querySelectorAll('.sel-f').forEach(chk => {
       chk.onclick = e => e.stopPropagation();
       chk.onchange = e => {
@@ -1202,6 +1387,7 @@ function listView() {
     });
 
     $('#findingList').querySelectorAll('[data-open-id]').forEach(el => {
+
       const id = el.dataset.openId;
       if (!id) return;
       el.onclick = e => {
@@ -1288,11 +1474,12 @@ function computeRepetitiveAnalysis(findings) {
   };
 
   const unitRepIds = evaluateGroups(f =>
-    [f.uic || '', f.kat || '', f.sub || ''].map(x => String(x).trim().toUpperCase()).join('||')
+    [f.uic || '', f.sub || ''].map(x => String(x).trim().toUpperCase()).join('||')
   );
   const globalRepIds = evaluateGroups(f =>
-    [f.kat || '', f.sub || ''].map(x => String(x).trim().toUpperCase()).join('||')
+    String(f.sub || '').trim().toUpperCase()
   );
+
 
   const byId = {};
   (findings || []).forEach(f => {
@@ -1350,10 +1537,22 @@ function dashView() {
   const curMonth = today.slice(0, 7);
   const [wkStart, wkEnd] = getWeekBounds(today);
 
-  const openDrillModal = (title, items, subtitle = '') => {
+  const openDrillModal = (title, items, subtitle = '', opts = {}) => {
     const prev = $('#md');
     if (prev) prev.remove();
     const repInfo = computeRepetitiveAnalysis(state.findings);
+    const enableSubFilter = Boolean(opts.enableSubFilter);
+    const sortByDominant = Boolean(opts.sortByDominant);
+
+    // Hitung frekuensi Sub-Item (Col B) untuk dropdown & sorting dominan
+    const subCounts = {};
+    (items || []).forEach(f => {
+      const s = String(f.sub || 'LAINNYA').trim().toUpperCase();
+      subCounts[s] = (subCounts[s] || 0) + 1;
+    });
+    const sortedSubs = Object.entries(subCounts).sort((a, b) => b[1] - a[1]);
+
+    let selectedSubFilter = 'ALL';
 
     const ov = document.createElement('div');
     ov.id = 'md';
@@ -1365,43 +1564,89 @@ function dashView() {
 
     ov.innerHTML = `
       <div class="sheet drill-sheet" style="max-width:780px;display:flex;flex-direction:column;overflow:hidden;padding:0">
-        <div class="drill-head">
-          <div style="min-width:0">
-            <h3 style="margin:0">${esc(title)}</h3>
-            <small style="color:var(--muted)">${esc(subtitle || `Menampilkan ${items.length} temuan (ketuk item OPEN untuk tindak lanjut)`)}</small>
+        <div class="drill-head" style="flex-direction:column;align-items:stretch;gap:8px">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">
+            <div style="min-width:0">
+              <h3 style="margin:0">${esc(title)}</h3>
+              <small id="drillSubTxt" style="color:var(--muted)">${esc(subtitle || `Menampilkan ${items.length} temuan (ketuk item OPEN untuk tindak lanjut)`)}</small>
+            </div>
+            <button type="button" class="s" id="closeDrillTop" style="padding:6px 12px;flex-shrink:0">Tutup</button>
           </div>
-          <button type="button" class="s" id="closeDrillTop" style="padding:6px 12px;flex-shrink:0">Tutup</button>
+          ${enableSubFilter && sortedSubs.length > 0 ? `
+            <select id="drillSubSelect" style="margin:0;height:36px;font-size:12px;font-weight:600">
+              <option value="ALL">SEMUA SUB-ITEM (${items.length})</option>
+              ${sortedSubs.map(([s, cnt]) => `<option value="${esc(s)}">${esc(s)} (${cnt})</option>`).join('')}
+            </select>
+          ` : ''}
         </div>
 
-        <div class="drill-body" style="overflow-y:auto;background:var(--bg)">
-          ${!items.length
-            ? '<div class="card">Tidak ada data temuan pada pilihan ini.</div>'
-            : items.map(f => renderFindingCardHtml(f, {
-                today,
-                repInfo,
-                canRespond,
-                canInteractOpen,
-                allowCheckbox: false
-              })).join('')
-          }
-        </div>
+        <div class="drill-body" id="drillBodyList" style="overflow-y:auto;background:var(--bg)"></div>
       </div>`;
     document.body.append(ov);
+
+    const renderDrillItems = () => {
+      let displayItems = [...items];
+      if (enableSubFilter && selectedSubFilter !== 'ALL') {
+        displayItems = displayItems.filter(f => String(f.sub || 'LAINNYA').trim().toUpperCase() === selectedSubFilter);
+      }
+      if (sortByDominant) {
+        displayItems.sort((a, b) => {
+          const sa = String(a.sub || 'LAINNYA').trim().toUpperCase();
+          const sb = String(b.sub || 'LAINNYA').trim().toUpperCase();
+          const diff = (subCounts[sb] || 0) - (subCounts[sa] || 0);
+          if (diff !== 0) return diff;
+          return sa.localeCompare(sb);
+        });
+      }
+
+      $('#drillSubTxt').textContent = subtitle || `Menampilkan ${displayItems.length} temuan${sortByDominant ? ' (diurutkan dari Sub-Item paling dominan)' : ''} (ketuk item OPEN untuk tindak lanjut)`;
+      const bodyEl = $('#drillBodyList');
+      bodyEl.innerHTML = !displayItems.length
+        ? '<div class="card">Tidak ada data temuan pada pilihan ini.</div>'
+        : displayItems.map(f => renderFindingCardHtml(f, {
+            today,
+            repInfo,
+            canRespond,
+            canInteractOpen,
+            allowCheckbox: false
+          })).join('');
+
+      bodyEl.querySelectorAll('.btn-edit-finding').forEach(btn => {
+        btn.onclick = e => {
+          e.stopPropagation();
+          const target = state.findings.find(x => x.id === btn.dataset.editId);
+          if (target) openEditFindingModal(target, () => {
+            closeDrill();
+            renderDash();
+          });
+        };
+      });
+
+      bodyEl.querySelectorAll('[data-open-id]').forEach(el => {
+        const id = el.dataset.openId;
+        if (!id) return;
+        el.onclick = e => {
+          if (e.target.closest('a, input, button')) return;
+          openFeedbackModal([id], () => {
+            closeDrill();
+            renderDash();
+          });
+        };
+      });
+    };
+
+    renderDrillItems();
+    const selEl = ov.querySelector('#drillSubSelect');
+    if (selEl) {
+      selEl.onchange = e => {
+        selectedSubFilter = e.target.value;
+        renderDrillItems();
+      };
+    }
     $('#closeDrillTop').onclick = closeDrill;
     ov.onclick = e => { if (e.target === ov) closeDrill(); };
-
-    ov.querySelectorAll('[data-open-id]').forEach(el => {
-      const id = el.dataset.openId;
-      if (!id) return;
-      el.onclick = e => {
-        if (e.target.closest('a, input, button')) return;
-        openFeedbackModal([id], () => {
-          closeDrill();
-          renderDash();
-        });
-      };
-    });
   };
+
 
   const allUnits = Array.from(new Set([
     ...(state.uics || []),
@@ -1454,18 +1699,6 @@ function dashView() {
       <div id="katChartWrap" style="height:220px"><canvas id="chKat"></canvas></div>
     </div>
 
-    <div class="card">
-      <h4>
-        <span id="lblSubChartTitle">Detail Checklist (Open vs Closed)</span>
-        <select id="dKatDetail" style="width:auto;min-width:190px;max-width:280px;margin:0;padding:4px 26px 4px 10px;font-size:11.5px;height:30px">
-          <option value="ALL">SEMUA KATEGORI</option>
-          ${allKats.map(k => `<option value="${esc(k)}">${esc(k)}</option>`).join('')}
-        </select>
-      </h4>
-      <div id="subChartWrap" style="height:320px"><canvas id="chSub"></canvas></div>
-    </div>
-
-
     <div class="chart-grid">
       <div class="card"><h4>Status Temuan</h4><div style="height:230px"><canvas id="chStatus"></canvas></div></div>
       <div class="card"><h4>Temuan per Area (Open vs Closed)</h4><div style="height:230px"><canvas id="chArea"></canvas></div></div>
@@ -1481,7 +1714,19 @@ function dashView() {
       <div id="unitMatrixWrap"></div>
     </div>
 
+    <div class="card">
+      <h4>
+        <span id="lblSubChartTitle">Detail Checklist (Open vs Closed)</span>
+        <select id="dKatDetail" style="width:auto;min-width:190px;max-width:280px;margin:0;padding:4px 26px 4px 10px;font-size:11.5px;height:30px">
+          <option value="ALL">SEMUA KATEGORI</option>
+          ${allKats.map(k => `<option value="${esc(k)}">${esc(k)}</option>`).join('')}
+        </select>
+      </h4>
+      <div id="subChartWrap" style="height:320px"><canvas id="chSub"></canvas></div>
+    </div>
+
     <div class="chart-grid">
+
       <div class="card">
         <h4>
           <span>Surveillance Inspector</span>
@@ -1997,7 +2242,7 @@ function dashView() {
       if (repInfo.unitRepIds.has(x.id)) st.repUnit.push(x);
       if (repInfo.byId[x.id]) st.repAny.push(x);
 
-      const k = String(x.kat || 'LAINNYA').trim().toUpperCase();
+      const k = String(x.sub || 'LAINNYA').trim().toUpperCase();
       st.kats[k] = (st.kats[k] || 0) + 1;
     });
 
@@ -2028,9 +2273,10 @@ function dashView() {
                 <th style="text-align:center">Overdue</th>
                 <th style="text-align:center">Repetitive Unit (&gt;3x/9Hr)</th>
                 <th style="text-align:center">Repetitive Global (&gt;3x/9Hr)</th>
-                <th>Kategori Dominan</th>
+                <th>Sub-Item Dominan</th>
               </tr>
             </thead>
+
             <tbody>
               ${unitRows.map(st => {
                 const topKat = Object.entries(st.kats).sort((a, b) => b[1] - a[1])[0];
@@ -2073,10 +2319,16 @@ function dashView() {
             repUnit: 'Repetitive per Unit (>3x dalam 9 Hari)',
             repAny: 'Repetitive Global Lintas Unit (>3x dalam 9 Hari)'
           };
-          openDrillModal(`Unit ${st.unit} - ${mapTitle[m]}`, st[m] || []);
+          openDrillModal(
+            `Unit ${st.unit} - ${mapTitle[m]}`,
+            st[m] || [],
+            '',
+            m === 'repUnit' ? { enableSubFilter: true, sortByDominant: true } : {}
+          );
         };
       });
     }
+
 
     // Top 3 Surveillance Inspector & Action Responder
     const buildRank = (items, extractor, denom, emptyMsg, showAll, roleKey) => {
@@ -2615,5 +2867,4 @@ async function checkAndPromptCameraPermission() {
   });
   checkAndPromptCameraPermission();
 })();
-
 
