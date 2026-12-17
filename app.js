@@ -2439,10 +2439,31 @@ function dashView() {
 
           setTimeout(() => URL.revokeObjectURL(pdfUrl), 60000);
           toast('PDF berhasil dibuat & dibuka di tab baru');
-        } catch (err) {
+                } catch (err) {
           if (pdfWin && !pdfWin.closed) pdfWin.close();
-          throw err;
+          const rawMsg = String(err && err.message ? err.message : err || '');
+          const isBusy = /sibuk|429|503|500|quota|rate|spike|overload|gangguan/i.test(rawMsg);
+          const friendlyTitle = isBusy ? 'Layanan AI Sedang Sibuk' : 'Gagal Membuat Laporan PDF';
+          const friendlyMsg = isBusy
+            ? 'Saat ini permintaan ke server analisa AI sedang tinggi. Silakan tunggu 1–2 menit, lalu klik tombol Summary kembali.'
+            : (rawMsg || 'Terjadi kendala saat menyusun laporan. Silakan coba beberapa saat lagi.');
+
+          const oldMd = document.getElementById('aiNoticeMd');
+          if (oldMd) oldMd.remove();
+          const md = document.createElement('div');
+          md.id = 'aiNoticeMd';
+          md.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);backdrop-filter:blur(2px);z-index:80;display:flex;align-items:center;justify-content:center;padding:16px;';
+          md.innerHTML =
+            `<div style="background:#fff;width:100%;max-width:380px;border-radius:14px;padding:20px;box-shadow:0 20px 25px -5px rgba(0,34,64,.18);text-align:center;font-family:Inter,system-ui,sans-serif;">` +
+              `<div style="font-size:16px;font-weight:800;color:#002240;margin-bottom:8px;">${friendlyTitle}</div>` +
+              `<div style="font-size:13px;color:#475569;line-height:1.5;margin-bottom:18px;">${friendlyMsg}</div>` +
+              `<button type="button" id="aiNoticeClose" style="width:100%;padding:10px 16px;border:0;border-radius:9px;background:#00529B;color:#fff;font-weight:700;font-size:13px;cursor:pointer;">Mengerti</button>` +
+            `</div>`;
+          document.body.appendChild(md);
+          md.querySelector('#aiNoticeClose').onclick = () => md.remove();
+          md.onclick = (e) => { if (e.target === md) md.remove(); };
         }
+
       });
     };
   }
