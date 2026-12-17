@@ -2396,77 +2396,57 @@ function dashView() {
   $('#btnToggleInsp').onclick = () => { showAllInspector = !showAllInspector; renderDash(); };
   $('#btnToggleResp').onclick = () => { showAllResponder = !showAllResponder; renderDash(); };
 
-    if ($('#dashPpt')) {
-    $('#dashPpt').onclick = () => {
-      // Buka tab baru langsung saat klik agar tidak diblokir popup blocker iOS Safari
-      const pdfWin = window.open('', '_blank');
-      if (pdfWin) {
-        pdfWin.document.write(
-          '<title>Menyusun Executive Summary...</title>' +
-          '<div style="font-family:Inter,system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;color:#002240;background:#f1f5f9;">' +
-          '<div style="text-align:center;padding:20px;"><b>Menyusun Executive Summary PDF...</b><br><small style="color:#64748b;">Mohon tunggu sebentar, jangan tutup tab ini.</small></div></div>'
-        );
+      if ($('#dashPpt')) {
+    $('#dashPpt').onclick = () => run(async () => {
+      try {
+        const pSel = $('#dPeriod');
+        const periodLabel = pSel && pSel.options[pSel.selectedIndex] ? pSel.options[pSel.selectedIndex].text : 'SEMUA DATA';
+        toast('Menyusun Executive Summary PDF...');
+        const res = await api('generate_ppt', {
+          ids: lastFilteredRows.map(x => x.id),
+          periodLabel
+        });
+        const bin = atob(res.base64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+
+        // Pakai application/octet-stream agar Safari iOS & desktop langsung memunculkan opsi download (tidak menimpa halaman)
+        const dlUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+        const a = document.createElement('a');
+        a.href = dlUrl;
+        a.download = res.fileName || 'eSurveillance_TB_Summary.pdf';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+
+        setTimeout(() => URL.revokeObjectURL(dlUrl), 60000);
+        toast('File PDF siap diunduh');
+      } catch (err) {
+        const rawMsg = String(err && err.message ? err.message : err || '');
+        const isBusy = /sibuk|429|503|500|quota|rate|spike|overload|gangguan/i.test(rawMsg);
+        const friendlyTitle = isBusy ? 'Layanan AI Sedang Sibuk' : 'Gagal Membuat Laporan PDF';
+        const friendlyMsg = isBusy
+          ? 'Saat ini permintaan ke server analisa AI sedang tinggi. Silakan tunggu 1–2 menit, lalu klik tombol Summary kembali.'
+          : (rawMsg || 'Terjadi kendala saat menyusun laporan. Silakan coba beberapa saat lagi.');
+
+        const oldMd = document.getElementById('aiNoticeMd');
+        if (oldMd) oldMd.remove();
+        const md = document.createElement('div');
+        md.id = 'aiNoticeMd';
+        md.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);backdrop-filter:blur(2px);z-index:80;display:flex;align-items:center;justify-content:center;padding:16px;';
+        md.innerHTML =
+          `<div style="background:#fff;width:100%;max-width:380px;border-radius:14px;padding:20px;box-shadow:0 20px 25px -5px rgba(0,34,64,.18);text-align:center;font-family:Inter,system-ui,sans-serif;">` +
+            `<div style="font-size:16px;font-weight:800;color:#002240;margin-bottom:8px;">${friendlyTitle}</div>` +
+            `<div style="font-size:13px;color:#475569;line-height:1.5;margin-bottom:18px;">${friendlyMsg}</div>` +
+            `<button type="button" id="aiNoticeClose" style="width:100%;padding:10px 16px;border:0;border-radius:9px;background:#00529B;color:#fff;font-weight:700;font-size:13px;cursor:pointer;">Mengerti</button>` +
+          `</div>`;
+        document.body.appendChild(md);
+        md.querySelector('#aiNoticeClose').onclick = () => md.remove();
+        md.onclick = (e) => { if (e.target === md) md.remove(); };
       }
-
-      run(async () => {
-        try {
-          const pSel = $('#dPeriod');
-          const periodLabel = pSel && pSel.options[pSel.selectedIndex] ? pSel.options[pSel.selectedIndex].text : 'SEMUA DATA';
-          toast('Menyusun Executive Summary dengan Gemini 3.5 Flash...');
-          const res = await api('generate_ppt', {
-            ids: lastFilteredRows.map(x => x.id),
-            periodLabel
-          });
-          const bin = atob(res.base64);
-          const bytes = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-          const pdfUrl = URL.createObjectURL(new Blob([bytes], { type: res.mimeType || 'application/pdf' }));
-
-          // 1. Trigger download otomatis (di desktop langsung terunduh)
-          const a = document.createElement('a');
-          a.href = pdfUrl;
-          a.download = res.fileName || 'eSurveillance_TB_Summary.pdf';
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-
-          // 2. Tampilkan di tab/jendela baru (halaman web app tetap aktif)
-          if (pdfWin && !pdfWin.closed) {
-            pdfWin.location.href = pdfUrl;
-          } else {
-            window.open(pdfUrl, '_blank', 'noopener,noreferrer');
-          }
-
-          setTimeout(() => URL.revokeObjectURL(pdfUrl), 60000);
-          toast('PDF berhasil dibuat & dibuka di tab baru');
-                } catch (err) {
-          if (pdfWin && !pdfWin.closed) pdfWin.close();
-          const rawMsg = String(err && err.message ? err.message : err || '');
-          const isBusy = /sibuk|429|503|500|quota|rate|spike|overload|gangguan/i.test(rawMsg);
-          const friendlyTitle = isBusy ? 'Layanan AI Sedang Sibuk' : 'Gagal Membuat Laporan PDF';
-          const friendlyMsg = isBusy
-            ? 'Saat ini permintaan ke server analisa AI sedang tinggi. Silakan tunggu 1–2 menit, lalu klik tombol Summary kembali.'
-            : (rawMsg || 'Terjadi kendala saat menyusun laporan. Silakan coba beberapa saat lagi.');
-
-          const oldMd = document.getElementById('aiNoticeMd');
-          if (oldMd) oldMd.remove();
-          const md = document.createElement('div');
-          md.id = 'aiNoticeMd';
-          md.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);backdrop-filter:blur(2px);z-index:80;display:flex;align-items:center;justify-content:center;padding:16px;';
-          md.innerHTML =
-            `<div style="background:#fff;width:100%;max-width:380px;border-radius:14px;padding:20px;box-shadow:0 20px 25px -5px rgba(0,34,64,.18);text-align:center;font-family:Inter,system-ui,sans-serif;">` +
-              `<div style="font-size:16px;font-weight:800;color:#002240;margin-bottom:8px;">${friendlyTitle}</div>` +
-              `<div style="font-size:13px;color:#475569;line-height:1.5;margin-bottom:18px;">${friendlyMsg}</div>` +
-              `<button type="button" id="aiNoticeClose" style="width:100%;padding:10px 16px;border:0;border-radius:9px;background:#00529B;color:#fff;font-weight:700;font-size:13px;cursor:pointer;">Mengerti</button>` +
-            `</div>`;
-          document.body.appendChild(md);
-          md.querySelector('#aiNoticeClose').onclick = () => md.remove();
-          md.onclick = (e) => { if (e.target === md) md.remove(); };
-        }
-
-      });
-    };
+    });
   }
+
 
 
   $('#dashXlsx').onclick = () => promptExportModal('xlsx', lastFilteredRows.map(x => x.id), state.findings.length);
