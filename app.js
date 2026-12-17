@@ -860,7 +860,9 @@ function openFeedbackModal(ids, onDone = null) {
       </label>
 
       <label>Foto Bukti Perbaikan (Opsional)
-        <input type="file" id="fbFile" accept="image/*" capture="environment">
+        <input type="file" id="fbCam" accept="image/*" capture="environment" hidden>
+        <input type="file" id="fbGal" accept="image/*" hidden>
+        <div class="photo-box" id="fbPhotoBox" style="margin-top:6px"></div>
       </label>
 
       <div class="row" style="margin-top:14px">
@@ -870,10 +872,41 @@ function openFeedbackModal(ids, onDone = null) {
     </div>`;
   document.body.append(ov);
 
-  $('#fbFile').onchange = async e => {
-    if (e.target.files[0]) fbPhoto = await compressImage(e.target.files[0]);
+  const renderFbPhoto = () => {
+    const box = ov.querySelector('#fbPhotoBox');
+    if (!box) return;
+    box.innerHTML = fbPhoto
+      ? `<div class="photo-preview"><img src="${fbPhoto}" alt="Preview Bukti Perbaikan"></div>
+         <div class="photo-actions" style="margin-top:8px">
+           <button type="button" class="s" id="btnFbCam">${ICO.cam}<span>Foto Ulang</span></button>
+           <button type="button" class="s" id="btnFbGal">${ICO.gal}<span>Ganti Galeri</span></button>
+         </div>
+         <button type="button" class="d" id="btnFbDel" style="width:100%;margin-top:6px">Hapus Foto</button>`
+      : `<div class="photo-actions">
+           <button type="button" class="s" id="btnFbCam">${ICO.cam}<span>Ambil Foto</span></button>
+           <button type="button" class="s" id="btnFbGal">${ICO.gal}<span>Upload Galeri</span></button>
+         </div>
+         <small style="display:block;margin-top:8px;color:var(--muted)">Ambil foto langsung dari kamera atau pilih dari galeri.</small>`;
+
+    ov.querySelector('#btnFbCam').onclick = () => ov.querySelector('#fbCam').click();
+    ov.querySelector('#btnFbGal').onclick = () => ov.querySelector('#fbGal').click();
+    const delBtn = ov.querySelector('#btnFbDel');
+    if (delBtn) delBtn.onclick = () => { fbPhoto = ''; renderFbPhoto(); };
   };
+  renderFbPhoto();
+
+  const onFbFile = async e => {
+    const f = e.target.files[0];
+    if (!f) return;
+    fbPhoto = await compressImage(f);
+    renderFbPhoto();
+    e.target.value = '';
+  };
+  ov.querySelector('#fbCam').onchange = onFbFile;
+  ov.querySelector('#fbGal').onchange = onFbFile;
+
   $('#closeFb').onclick = () => ov.remove();
+
   $('#submitFb').onclick = () => run(async () => {
     await api('submit_feedback', {
       ids,
@@ -2498,6 +2531,76 @@ setInterval(async () => {
   } catch (e) {}
 }, 30000);
 
+// ----------------------------------------------------------------------------
+// CEK & MINTA IZIN AKSES KAMERA SAAT WEB DIBUKA
+// ----------------------------------------------------------------------------
+async function checkAndPromptCameraPermission() {
+  // Jangan tampilkan ulang jika user sudah memilih "Nanti Saja" di sesi ini
+  if (sessionStorage.getItem('srv_cam_prompt_dismissed') === '1') return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+
+  let permState = 'prompt';
+  if (navigator.permissions && navigator.permissions.query) {
+    try {
+      const res = await navigator.permissions.query({ name: 'camera' });
+      permState = res.state; // 'granted' | 'prompt' | 'denied'
+    } catch (e) {
+      // Safari versi lama tidak mendukung query('camera'), biarkan 'prompt'
+      permState = 'prompt';
+    }
+  }
+
+  // Jika sudah diizinkan, tidak perlu tanya lagi
+  if (permState === 'granted') return;
+
+  // Jika belum ada modal lain yang terbuka, tampilkan banner izin kamera
+  if ($('#permBanner')) return;
+  const banner = document.createElement('div');
+  banner.id = 'permBanner';
+  banner.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.5);backdrop-filter:blur(2px);z-index:68;display:flex;align-items:center;justify-content:center;padding:16px';
+  banner.innerHTML = `
+    <div class="sub-box" style="max-width:400px;text-align:center">
+      <div style="width:48px;height:48px;border-radius:12px;background:var(--blue-soft);color:var(--blue);display:inline-flex;align-items:center;justify-content:center;margin-bottom:10px">
+        ${ICO.cam}
+      </div>
+      <h3 style="margin-bottom:6px">Izin Akses Kamera &amp; Galeri</h3>
+      <p style="font-size:12.5px;color:var(--muted);line-height:1.45;margin:0 0 14px">
+        ${permState === 'denied'
+          ? 'Akses kamera saat ini <b>diblokir</b> di pengaturan browser Anda. Silakan aktifkan kembali melalui ikon gembok/setelan situs di browser agar bisa mengambil foto temuan &amp; perbaikan.'
+          : 'Agar dapat mengambil foto temuan dan bukti perbaikan dengan lancar, izinkan aplikasi mengakses <b>kamera</b> perangkat Anda. Untuk <b>galeri</b>, browser akan otomatis membuka pilihan foto saat Anda menekan tombol Upload Galeri.'}
+      </p>
+      <div class="row" style="margin:0;gap:8px">
+        <button type="button" class="s" id="btnPermLater" style="flex:1">Nanti Saja</button>
+        ${permState !== 'denied'
+          ? `<button type="button" class="p" id="btnPermAllow" style="flex:1">Izinkan Kamera</button>`
+          : `<button type="button" class="p" id="btnPermClose" style="flex:1">Mengerti</button>`}
+      </div>
+    </div>`;
+  document.body.append(banner);
+
+  const dismiss = () => {
+    sessionStorage.setItem('srv_cam_prompt_dismissed', '1');
+    banner.remove();
+  };
+
+  $('#btnPermLater').onclick = dismiss;
+  if ($('#btnPermClose')) $('#btnPermClose').onclick = dismiss;
+  if ($('#btnPermAllow')) {
+    $('#btnPermAllow').onclick = async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        // Langsung matikan stream kamera setelah izin berhasil didapat
+        stream.getTracks().forEach(t => t.stop());
+        toast('Izin kamera berhasil diaktifkan');
+        banner.remove();
+      } catch (err) {
+        toast('Izin kamera ditolak atau diblokir browser');
+        dismiss();
+      }
+    };
+  }
+}
+
 // Init App (Langsung buka Dashboard View Only tanpa wajib login)
 (async () => {
   hdr();
@@ -2510,5 +2613,7 @@ setInterval(async () => {
     await loadAll();
     go('dash');
   });
+  checkAndPromptCameraPermission();
 })();
+
 
