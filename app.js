@@ -924,22 +924,42 @@ function openFeedbackModal(ids, onDone = null) {
   ov.querySelector('#fbCam').onchange = onFbFile;
   ov.querySelector('#fbGal').onchange = onFbFile;
 
-  $('#closeFb').onclick = () => ov.remove();
+    ov.querySelector('#closeFb').onclick = () => ov.remove();
 
-  $('#submitFb').onclick = () => run(async () => {
-    await api('submit_feedback', {
-      ids,
-      div: lockedDiv,
-      fb: $('#fbText').value.trim().toUpperCase(),
-      fbphoto: fbPhoto
+  const submitBtn = ov.querySelector('#submitFb');
+  submitBtn.onclick = () => {
+    const fbVal = (ov.querySelector('#fbText')?.value || '').trim().toUpperCase();
+    if (!fbVal) {
+      toast('Tindakan perbaikan / Corrective Action wajib diisi');
+      return;
+    }
+    submitBtn.disabled = true;
+    const origTxt = submitBtn.textContent;
+    submitBtn.textContent = 'Menyimpan...';
+
+    run(async () => {
+      try {
+        await api('submit_feedback', {
+          ids,
+          div: lockedDiv,
+          fb: fbVal,
+          fbphoto: fbPhoto
+        });
+        await loadAll();
+        ov.remove();
+        toast(`${ids.length} temuan berhasil di-CLOSE`);
+        if (typeof onDone === 'function') onDone();
+        else go(view);
+      } finally {
+        if (submitBtn && submitBtn.isConnected) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = origTxt;
+        }
+      }
     });
-    await loadAll();
-    ov.remove();
-    toast(`${ids.length} temuan berhasil di-CLOSE`);
-    if (typeof onDone === 'function') onDone();
-    else go(view);
-  });
+  };
 }
+
 
 function canEditFinding(f) {
   if (!me || !f) return false;
