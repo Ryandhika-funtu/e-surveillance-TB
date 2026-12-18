@@ -275,6 +275,31 @@ input[type="checkbox"].sel-f{
   color:var(--navy);
   background-color:#F8FAFC;
 }
+.dash-custom-date{
+  display:grid;
+  grid-template-columns:1fr 1fr auto;
+  gap:10px;
+  align-items:end;
+  margin-top:10px;
+  padding:10px 12px;
+  background:#F8FAFC;
+  border:1px solid var(--border);
+  border-radius:10px;
+}
+.dash-custom-date label{
+  margin-bottom:0;
+  font-size:11.5px;
+  color:var(--muted);
+}
+@media (max-width: 600px){
+  .dash-custom-date{
+    grid-template-columns:1fr 1fr;
+  }
+  .dash-custom-date button{
+    grid-column:1 / -1;
+  }
+}
+
 
 
 /* Klik Card / Baris untuk Respon Satuan */
