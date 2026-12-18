@@ -26,6 +26,7 @@ const ICO = {
   excel: `<svg class="ico ico-lg" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 13l6 6"/><path d="M15 13l-6 6"/></svg>`,
   pdf: `<svg class="ico ico-lg" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M8 16v-4h2a1.5 1.5 0 0 1 0 3H8"/><path d="M14 16v-4h1.5a1.5 1.5 0 0 1 0 3H14"/></svg>`,
   ppt: `<svg class="ico ico-lg" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><rect x="8" y="13" width="8" height="4" rx="1"/></svg>`,
+  gemini: `<svg class="ico" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M12 2C12 7.52285 16.4772 12 22 12C16.4772 12 12 16.4772 12 22C12 16.4772 7.52285 12 2 12C7.52285 12 12 7.52285 12 2Z"/></svg>`,
   search: `<svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`,
   tbl: `<svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="9" x2="9" y2="21"/></svg>`,
   card: `<svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/></svg>`,
@@ -175,7 +176,9 @@ async function api(a, d = {}) {
   return j.d;
 }
 
-async function run(fn) {
+async function run(fn, loadingMsg = 'Memproses data...') {
+  const txtEl = document.querySelector('#bz .sp-txt');
+  if (txtEl) txtEl.textContent = loadingMsg;
   $('#bz').classList.add('on');
   try {
     return await fn();
@@ -194,8 +197,10 @@ async function run(fn) {
     }
   } finally {
     $('#bz').classList.remove('on');
+    if (txtEl) txtEl.textContent = 'Memproses data...';
   }
 }
+
 
 
 async function loadAll() {
@@ -970,6 +975,9 @@ function inputView() {
 // SHARED HELPERS: FEEDBACK MODAL, FINDING CARD & EXPORT OPTIONS
 // ----------------------------------------------------------------------------
 function triggerDownloadExport(fmt, ids = null) {
+  const msg = fmt === 'pdf'
+    ? 'Menyiapkan laporan PDF...'
+    : 'Menyiapkan laporan Excel...';
   return run(async () => {
     const payload = { fmt };
     if (Array.isArray(ids) && ids.length) payload.ids = ids;
@@ -982,8 +990,9 @@ function triggerDownloadExport(fmt, ids = null) {
     a.download = res.fileName;
     a.click();
     toast('File ' + res.fileName + ' berhasil diunduh');
-  });
+  }, msg);
 }
+
 
 function promptExportModal(fmt, filteredIds, totalAllCount) {
   const prev = $('#expOptMd');
@@ -2002,12 +2011,11 @@ function dashView() {
           <h3 style="margin:0">Executive Dashboard e-Surveillance TB</h3>
           <small style="color:var(--muted)">Klik KPI, Bar Open/Closed, Top 3, atau sel tabel Unit untuk melihat detail temuan</small>
         </div>
-        <div class="row" style="margin:0">
-          ${me && me.r === 'admin' ? `<button type="button" class="btn-sq ppt" id="dashPpt" title="Generate Executive Summary PPT (AI)">${ICO.ppt}</button>` : ''}
+        <div class="row" style="margin:0;align-items:center">
           <button type="button" class="btn-sq xlsx" id="dashXlsx" title="Export Excel">${ICO.excel}</button>
           <button type="button" class="btn-sq pdf" id="dashPdf" title="Export PDF">${ICO.pdf}</button>
+          ${me && me.r === 'admin' ? `<button type="button" class="btn-ai-summary" id="dashPpt" title="Generate Executive Summary (AI)">${ICO.gemini}<span>Generate Summary</span></button>` : ''}
         </div>
-
       </div>
 
       <div class="dash-scope-bar" id="dScopeBar">
@@ -3162,8 +3170,9 @@ function dashView() {
         md.querySelector('#aiNoticeClose').onclick = () => md.remove();
         md.onclick = (e) => { if (e.target === md) md.remove(); };
       }
-    });
+    }, 'Menyusun Executive Summary AI... Mohon tunggu sebentar');
   }
+
 
 
 
