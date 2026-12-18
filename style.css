@@ -148,6 +148,30 @@ input[type="checkbox"].sel-f{
 }
 .btn-sq.ppt:hover:not(:disabled){background:#FED7AA}
 
+.btn-ai-summary{
+  height:40px;
+  padding:0 14px;
+  border-radius:10px;
+  background:linear-gradient(135deg, #1E40AF 0%, #4F46E5 55%, #0D9488 100%);
+  color:#FFFFFF;
+  border:1px solid rgba(255,255,255,.2);
+  font-size:12.5px;
+  font-weight:700;
+  white-space:nowrap;
+  flex-shrink:0;
+  box-shadow:0 2px 8px rgba(79,70,229,.25);
+}
+.btn-ai-summary:hover:not(:disabled){
+  filter:brightness(1.08);
+  transform:translateY(-1px);
+  box-shadow:0 4px 12px rgba(79,70,229,.32);
+}
+.btn-ai-summary .ico{
+  width:15px;
+  height:15px;
+}
+
+
 
 /* View Switcher (Table / Card Segmented Control) */
 .view-switch{
