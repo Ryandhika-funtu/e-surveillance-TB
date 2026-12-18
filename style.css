@@ -107,16 +107,22 @@ button.ex{background:var(--accent-soft);color:#0F766E;border-color:#99F6E4}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;margin-bottom:10px}
 .row>input,.row>select{margin-top:0;flex:1;min-width:130px}
 
-/* Fix Checkbox Appearance (agar centang tampil jelas) */
-input[type="checkbox"].sel-f{
+/* Fix Checkbox Appearance (agar semua checkbox tampil jelas dan bisa dicentang) */
+input[type="checkbox"]{
   -webkit-appearance:checkbox;
   appearance:checkbox;
-  width:18px;
-  height:18px;
+  width:16px;
+  height:16px;
   margin:0;
+  flex-shrink:0;
   accent-color:var(--blue);
   cursor:pointer;
 }
+input[type="checkbox"].sel-f{
+  width:18px;
+  height:18px;
+}
+
 
 /* Square Export Icon Buttons (Excel & PDF) */
 .btn-sq{
