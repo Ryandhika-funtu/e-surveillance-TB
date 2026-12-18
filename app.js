@@ -3799,7 +3799,7 @@ function autoEmailView() {
 
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:12px">
           <label>Email Relay Power Automate (@gmf-aeroasia.co.id)
-            <input id="aeRelayTo" class="no-upper" value="${esc(cfg.relayTo || '583453@gmf-aeroasia.co.id')}" placeholder="583453@gmf-aeroasia.co.id">
+            <input id="aeRelayTo" class="no-upper" value="${esc(cfg.relayTo || '583453@gmf-aeroasia.co.id')}" readonly title="Email relay default tidak dapat diubah">
           </label>
           <label>Jam Pengiriman (WIB)
             <select id="aeHour">${hourOpts}</select>
@@ -3810,7 +3810,7 @@ function autoEmailView() {
           <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px" id="aeDaysWrap">
             ${dayOpts.map(([val, lbl]) => `
               <label style="display:inline-flex;align-items:center;gap:6px;margin:0;padding:7px 12px;border-radius:8px;border:1px solid var(--border-strong);background:#fff;cursor:pointer">
-                <input type="checkbox" class="ae-day" value="${val}" ${(cfg.days || []).includes(val) ? 'checked' : ''} style="width:15px;height:15px;margin:0;accent-color:var(--blue)">
+                <input type="checkbox" class="ae-day" value="${val}" ${(cfg.days || []).includes(val) ? 'checked' : ''}>
                 <span style="font-size:12px;font-weight:700">${lbl}</span>
               </label>`).join('')}
           </div>
@@ -3825,15 +3825,31 @@ function autoEmailView() {
 
       <div class="card">
         <h4><span>Daftar Penerima Email (TO &amp; CC)</span></h4>
-        <div class="search-bar" style="margin-bottom:12px">
-          <select id="aeNewType" style="flex:0 0 90px;min-width:90px">
-            <option value="TO">TO</option>
-            <option value="CC">CC</option>
-          </select>
-          <input id="aeNewUic" maxlength="3" placeholder="UIC (MISAL: TU / TB)" style="flex:0 0 150px">
-          <input id="aeNewEmail" class="no-upper" placeholder="nama@gmf-aeroasia.co.id" style="flex:1 1 220px">
-          <button type="button" class="p" id="btnAeAddRec" style="width:auto">${ICO.plus}<span>Tambah</span></button>
+        <div style="background:#F8FAFC;border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:12px">
+          <label style="max-width:220px;margin-bottom:10px">UIC Penerima (2–3 Huruf)
+            <input id="aeNewUic" maxlength="3" placeholder="MISAL: TU / TB">
+          </label>
+
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px">
+            <label style="margin-bottom:0">Input Email TO <small style="color:var(--muted);font-weight:500">(Tekan Spasi untuk submit)</small>
+              <div class="row" style="margin-top:5px;margin-bottom:0">
+                <input id="aeNewToEmail" class="no-upper" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="nama@gmf-aeroasia.co.id" style="flex:1">
+                <button type="button" class="p" id="btnAeAddTo" style="width:auto;padding:0 14px">${ICO.plus}<span>TO</span></button>
+              </div>
+            </label>
+
+            <label style="margin-bottom:0">Input Email CC <small style="color:var(--muted);font-weight:500">(Tekan Spasi untuk submit)</small>
+              <div class="row" style="margin-top:5px;margin-bottom:0">
+                <input id="aeNewCcEmail" class="no-upper" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="nama@gmf-aeroasia.co.id" style="flex:1">
+                <button type="button" class="s" id="btnAeAddCc" style="width:auto;padding:0 14px">${ICO.plus}<span>CC</span></button>
+              </div>
+            </label>
+          </div>
+          <small style="display:block;color:var(--muted);margin-top:8px">
+            Spasi tidak diizinkan di dalam alamat email. Setiap menekan <b>Spasi</b> (atau paste banyak email), sistem otomatis memisahkan dan memasukkannya satu per satu ke daftar di bawah.
+          </small>
         </div>
+
 
         <div class="tbl-wrap">
           <table class="data-tbl compact-tbl" style="min-width:560px">
@@ -3893,26 +3909,79 @@ function autoEmailView() {
       e.target.value = e.target.value.replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
     };
 
-    $('#btnAeAddRec').onclick = () => {
-      const type = $('#aeNewType').value;
+    const addEmailItems = (type, inputEl) => {
       const uic = $('#aeNewUic').value.trim().toUpperCase();
-      const email = $('#aeNewEmail').value.trim().toLowerCase();
-      if (!/^[A-Z]{2,3}$/.test(uic)) { toast('UIC wajib 2 atau 3 huruf'); return; }
-      if (!/@gmf-aeroasia\.co\.id$/i.test(email)) { toast('Email wajib menggunakan @gmf-aeroasia.co.id'); return; }
-      recipients.push({ type, uic, email });
-      $('#aeNewUic').value = '';
-      $('#aeNewEmail').value = '';
-      renderRecs();
-      toast('Penerima ditambahkan — klik "Simpan Pengaturan"');
+      const raw = inputEl.value;
+      const tokens = raw.split(/[\s,;]+/).map(x => x.trim().toLowerCase()).filter(Boolean);
+      if (!tokens.length) {
+        inputEl.value = '';
+        return;
+      }
+      if (!/^[A-Z]{2,3}$/.test(uic)) {
+        toast('Isi UIC terlebih dahulu (2 atau 3 huruf)');
+        inputEl.value = tokens[tokens.length - 1];
+        $('#aeNewUic').focus();
+        return;
+      }
+
+      let added = 0;
+      const invalid = [];
+      tokens.forEach(email => {
+        if (!/@gmf-aeroasia\.co\.id$/i.test(email)) {
+          invalid.push(email);
+          return;
+        }
+        const exists = recipients.some(r => r.type === type && r.uic === uic && r.email === email);
+        if (!exists) {
+          recipients.push({ type, uic, email });
+          added++;
+        }
+      });
+
+      if (added > 0) {
+        renderRecs();
+        toast(`${added} email ${type} ditambahkan — klik "Simpan Pengaturan"`);
+      }
+      if (invalid.length) {
+        toast(`Email wajib @gmf-aeroasia.co.id: ${invalid.join(', ')}`);
+        inputEl.value = invalid.join('');
+      } else {
+        inputEl.value = '';
+      }
     };
+
+    const bindEmailLimiter = (inputSel, btnSel, type) => {
+      const inp = $(inputSel);
+      const btn = $(btnSel);
+      if (!inp) return;
+
+      inp.addEventListener('keydown', e => {
+        if (e.key === ' ' || e.key === 'Enter' || e.key === ',' || e.key === ';') {
+          e.preventDefault();
+          addEmailItems(type, inp);
+        }
+      });
+
+      inp.addEventListener('input', () => {
+        if (/[\s,;]+/.test(inp.value)) {
+          addEmailItems(type, inp);
+        }
+      });
+
+      if (btn) btn.onclick = () => addEmailItems(type, inp);
+    };
+
+    bindEmailLimiter('#aeNewToEmail', '#btnAeAddTo', 'TO');
+    bindEmailLimiter('#aeNewCcEmail', '#btnAeAddCc', 'CC');
 
     const collectCfg = () => ({
       enabled: $('#aeEnabled').checked,
-      relayTo: $('#aeRelayTo').value.trim().toLowerCase(),
+      relayTo: '583453@gmf-aeroasia.co.id',
       hour: Number($('#aeHour').value),
       days: Array.from(document.querySelectorAll('.ae-day:checked')).map(c => Number(c.value)),
       recipients
     });
+
 
     $('#btnAeSave').onclick = () => run(async () => {
       await api('save_auto_email_cfg', collectCfg());
@@ -3933,6 +4002,7 @@ function autoEmailView() {
     }
   });
 }
+
 
 // Auto-Sync Background setiap 30 detik (tanpa mengganggu user yang sedang membuka modal/form)
 setInterval(async () => {
