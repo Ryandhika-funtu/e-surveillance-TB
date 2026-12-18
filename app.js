@@ -2055,6 +2055,14 @@ function dashView() {
 
     <div class="card">
       <h4>
+        <span id="lblSubDoughnutTitle">Proporsi Detail Checklist per Kategori</span>
+        <small style="color:var(--muted)">Klik potongan grafik untuk melihat detail</small>
+      </h4>
+      <div style="height:260px"><canvas id="chSubDoughnut"></canvas></div>
+    </div>
+
+    <div class="card">
+      <h4>
         <span id="lblSubChartTitle">Detail Checklist (Open vs Closed)</span>
         <select id="dKatDetail" style="width:auto;min-width:190px;max-width:280px;margin:0;padding:4px 26px 4px 10px;font-size:11.5px;height:30px">
           <option value="ALL">SEMUA KATEGORI</option>
@@ -2063,6 +2071,7 @@ function dashView() {
       </h4>
       <div id="subChartWrap" style="height:320px"><canvas id="chSub"></canvas></div>
     </div>
+
 
     <div class="chart-grid">
 
@@ -2510,13 +2519,89 @@ function dashView() {
       })
     });
 
-    // 2. Detail Checklist (Full-Width Card + 2-Line Compact Label + Spacing Lega)
+    // 2. Detail Checklist (Doughnut + Bar Full-Width)
     const subSource = selectedKatDetail === 'ALL'
       ? rows
       : rows.filter(x => String(x.kat || '').toUpperCase() === selectedKatDetail);
     const subGrp = groupOpenClosed(subSource, 'sub');
     const subKeys = Object.keys(subGrp);
-    $('#lblSubChartTitle').textContent = selectedKatDetail === 'ALL'
+
+    // 2a. Doughnut Proporsi Detail Checklist per Kategori
+    const dnIsAll = selectedKatDetail === 'ALL';
+    const dnGrp = dnIsAll ? katGrp : subGrp;
+    const dnKeys = Object.keys(dnGrp);
+    const dnPalette = [
+      '#00529B', '#0D9488', '#D97706', '#7C3AED', '#DC2626',
+      '#0284C7', '#16A34A', '#9A3412', '#BE123C', '#475569'
+    ];
+    if ($('#lblSubDoughnutTitle')) {
+      $('#lblSubDoughnutTitle').textContent = dnIsAll
+        ? 'Proporsi Detail Checklist per Kategori'
+        : `Proporsi Checklist: ${selectedKatDetail}`;
+    }
+
+    drawChart('subDoughnut', '#chSubDoughnut', {
+      type: 'doughnut',
+      data: {
+        labels: dnKeys.map(k => formatCompactAxisLabel(k, 32, 1)),
+        datasets: [{
+          data: dnKeys.map(k => dnGrp[k].total),
+          backgroundColor: dnKeys.map((_, i) => dnPalette[i % dnPalette.length]),
+          borderWidth: 2,
+          borderColor: '#FFFFFF'
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        onHover: (evt, els) => {
+          if (evt.native && evt.native.target) evt.native.target.style.cursor = els.length ? 'pointer' : 'default';
+        },
+        onClick: (evt, els) => {
+          if (!els.length) return;
+          const rawKey = dnKeys[els[0].index];
+          const grp = dnGrp[rawKey];
+          if (!grp) return;
+          openDrillModal(`${dnIsAll ? 'Kategori' : 'Checklist'}: ${rawKey}`, grp.rows);
+        },
+        plugins: {
+          legend: {
+            position: isDesktop() ? 'right' : 'bottom',
+            labels: {
+              usePointStyle: true,
+              pointStyle: 'circle',
+              boxWidth: 9,
+              padding: 10,
+              font: { size: 11, weight: '600' }
+            }
+          },
+          tooltip: {
+            callbacks: {
+              title: items => dnKeys[items[0].dataIndex] || '',
+              label: ctx => {
+                const val = Number(ctx.raw || 0);
+                const tot = subSource.length || 1;
+                const pct = Math.round((val / tot) * 100);
+                return ` ${val} temuan (${pct}%)`;
+              }
+            }
+          },
+          datalabels: {
+            display: ctx => Number(ctx.dataset.data[ctx.dataIndex]) > 0,
+            color: '#FFFFFF',
+            font: { weight: '800', size: 11 },
+            formatter: (val, ctx) => {
+              const tot = subSource.length || 1;
+              const pct = Math.round((val / tot) * 100);
+              return pct >= 6 ? `${val} (${pct}%)` : val;
+            }
+          }
+        }
+      }
+    });
+
+    // 2b. Bar Chart Detail Checklist (Open vs Closed)
+    $('#lblSubChartTitle').textContent = dnIsAll
       ? 'Detail Checklist (Semua Kategori)'
       : `Detail Checklist: ${selectedKatDetail}`;
 
@@ -2533,6 +2618,7 @@ function dashView() {
       },
       options: buildStackedOpts(true, subKeys, subGrp, 'Checklist')
     });
+
 
 
     // 3. Status Doughnut
