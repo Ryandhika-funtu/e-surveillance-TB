@@ -167,8 +167,26 @@ async function api(a, d = {}) {
 
 async function run(fn) {
   $('#bz').classList.add('on');
-  try { return await fn(); } catch (e) { toast(e.message); } finally { $('#bz').classList.remove('on'); }
+  try {
+    return await fn();
+  } catch (e) {
+    const msg = String(e && e.message ? e.message : e || '');
+    if (/sesi habis|akun tidak aktif/i.test(msg)) {
+      tok = null;
+      me = null;
+      localStorage.removeItem('srv_tok');
+      localStorage.removeItem('srv_me');
+      hdr();
+      nav();
+      authModal('Sesi Anda telah berakhir. Silakan login kembali untuk melanjutkan.');
+    } else {
+      toast(msg);
+    }
+  } finally {
+    $('#bz').classList.remove('on');
+  }
 }
+
 
 async function loadAll() {
   const prevSig = JSON.stringify((state.findings || []).map(x => [x.id, x.status, x.fbat]));
