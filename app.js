@@ -2061,6 +2061,9 @@ function dashView() {
       <div style="height:260px"><canvas id="chSubDoughnut"></canvas></div>
     </div>
 
+    <div id="katSubDoughnutGrid" class="chart-grid"></div>
+
+
     <div class="card">
       <h4>
         <span id="lblSubChartTitle">Detail Checklist (Open vs Closed)</span>
@@ -2600,8 +2603,111 @@ function dashView() {
       }
     });
 
+    // 2a-bis. Grid Dinamis Doughnut Sub-Item per Masing-Masing Kategori
+    const dnGridEl = $('#katSubDoughnutGrid');
+    if (dnGridEl) {
+      // Hapus instance chart doughnut per kategori lama agar tidak bentrok saat filter berubah
+      Object.keys(charts).forEach(k => {
+        if (k.startsWith('katSubDn_')) {
+          charts[k].destroy();
+          delete charts[k];
+        }
+      });
+
+      const activeKatList = Array.from(new Set([
+        ...Object.keys(state.katMap || {}),
+        ...rows.map(x => String(x.kat || '').trim().toUpperCase()).filter(Boolean)
+      ])).sort();
+
+      if (!activeKatList.length) {
+        dnGridEl.innerHTML = '';
+      } else {
+        dnGridEl.innerHTML = activeKatList.map((katName, idx) => {
+          const katRows = rows.filter(x => String(x.kat || '').trim().toUpperCase() === katName);
+          return `
+            <div class="card" style="margin-bottom:0">
+              <h4>
+                <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(katName)}</span>
+                <small style="color:var(--muted);flex-shrink:0">${katRows.length} temuan</small>
+              </h4>
+              ${katRows.length
+                ? `<div style="height:240px"><canvas id="chKatSubDn_${idx}"></canvas></div>`
+                : `<div style="height:120px;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px">Belum ada temuan pada filter ini</div>`}
+            </div>`;
+        }).join('');
+
+        activeKatList.forEach((katName, idx) => {
+          const katRows = rows.filter(x => String(x.kat || '').trim().toUpperCase() === katName);
+          if (!katRows.length) return;
+
+          const sGrp = groupOpenClosed(katRows, 'sub');
+          const sKeys = Object.keys(sGrp);
+          const katTotal = katRows.length || 1;
+
+          drawChart(`katSubDn_${idx}`, `#chKatSubDn_${idx}`, {
+            type: 'doughnut',
+            data: {
+              labels: sKeys.map(k => formatCompactAxisLabel(k, 28, 1)),
+              datasets: [{
+                data: sKeys.map(k => sGrp[k].total),
+                backgroundColor: sKeys.map((_, i) => dnPalette[(i + idx) % dnPalette.length]),
+                borderWidth: 2,
+                borderColor: '#FFFFFF'
+              }]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              onHover: (evt, els) => {
+                if (evt.native && evt.native.target) evt.native.target.style.cursor = els.length ? 'pointer' : 'default';
+              },
+              onClick: (evt, els) => {
+                if (!els.length) return;
+                const rawSub = sKeys[els[0].index];
+                const grp = sGrp[rawSub];
+                if (!grp) return;
+                openDrillModal(`${katName} — ${rawSub}`, grp.rows);
+              },
+              plugins: {
+                legend: {
+                  position: 'bottom',
+                  labels: {
+                    usePointStyle: true,
+                    pointStyle: 'circle',
+                    boxWidth: 8,
+                    padding: 8,
+                    font: { size: 10.5, weight: '600' }
+                  }
+                },
+                tooltip: {
+                  callbacks: {
+                    title: items => sKeys[items[0].dataIndex] || '',
+                    label: ctx => {
+                      const val = Number(ctx.raw || 0);
+                      const pct = Math.round((val / katTotal) * 100);
+                      return ` ${val} temuan (${pct}%)`;
+                    }
+                  }
+                },
+                datalabels: {
+                  display: ctx => Number(ctx.dataset.data[ctx.dataIndex]) > 0,
+                  color: '#FFFFFF',
+                  font: { weight: '800', size: 10.5 },
+                  formatter: val => {
+                    const pct = Math.round((Number(val) / katTotal) * 100);
+                    return pct >= 8 ? `${val} (${pct}%)` : val;
+                  }
+                }
+              }
+            }
+          });
+        });
+      }
+    }
+
     // 2b. Bar Chart Detail Checklist (Open vs Closed)
     $('#lblSubChartTitle').textContent = dnIsAll
+
       ? 'Detail Checklist (Semua Kategori)'
       : `Detail Checklist: ${selectedKatDetail}`;
 
