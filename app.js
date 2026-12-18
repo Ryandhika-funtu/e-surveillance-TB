@@ -35,8 +35,10 @@ const ICO = {
   edit: `<svg class="ico" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>`,
   key: `<svg class="ico" viewBox="0 0 24 24"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>`,
   trash: `<svg class="ico" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`,
+  mail: `<svg class="ico ico-lg" viewBox="0 0 24 24"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>`,
   login: `<svg class="ico" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>`
 };
+
 
 
 function getItemBadgeClass(item) {
@@ -276,7 +278,7 @@ function nav() {
     ...(canInput ? [['in', ICO.plus, 'Input Finding']] : []),
     ['list', ICO.list, 'Findings & Feedback'],
     ['cat', ICO.tbl, 'Kategori Checklist'],
-    ...(me && me.r === 'admin' ? [['adm', ICO.admin, admLabel]] : [])
+    ...(me && me.r === 'admin' ? [['adm', ICO.admin, admLabel], ['email', ICO.mail, 'Auto-Email']] : [])
   ];
 
   const html = items.map(([k, i, l]) =>
@@ -309,14 +311,15 @@ function go(v) {
 
   }
 
-  if (v === 'adm' && (!me || me.r !== 'admin')) {
+  if ((v === 'adm' || v === 'email') && (!me || me.r !== 'admin')) {
     toast('Khusus Administrator');
     return;
   }
   view = v;
   nav();
-  ({ dash: dashView, in: inputView, list: listView, cat: catView, adm: adminView })[v]();
+  ({ dash: dashView, in: inputView, list: listView, cat: catView, adm: adminView, email: autoEmailView })[v]();
 }
+
 
 
 // ----------------------------------------------------------------------------
@@ -3732,6 +3735,202 @@ function adminView() {
       });
     };
 
+  });
+}
+
+// ----------------------------------------------------------------------------
+// MENU AUTO-EMAIL REPORT (KHUSUS ADMIN - ITEM NON-TB & RELAY POWER AUTOMATE)
+// ----------------------------------------------------------------------------
+function autoEmailView() {
+  if (!me || me.r !== 'admin') {
+    toast('Khusus Administrator');
+    go('dash');
+    return;
+  }
+
+  run(async () => {
+    const cfg = await api('get_auto_email_cfg');
+    let recipients = Array.isArray(cfg.recipients) ? cfg.recipients.map(r => ({ ...r })) : [];
+    const isSuperUser = String(me.nip || '').toUpperCase() === '583453';
+
+    // Hitung unit NON-TB yang masih OPEN (belum CLOSED)
+    const openNonTbMap = {};
+    (state.findings || []).forEach(f => {
+      const uic = String(f.uic || '').trim().toUpperCase();
+      if (!uic || uic.startsWith('TB') || f.status === 'CLOSED') return;
+      openNonTbMap[uic] = (openNonTbMap[uic] || 0) + 1;
+    });
+    const openNonTbUics = Object.keys(openNonTbMap).sort();
+
+    const dayOpts = [
+      [1, 'Sen'], [2, 'Sel'], [3, 'Rab'], [4, 'Kam'], [5, 'Jum'], [6, 'Sab'], [0, 'Min']
+    ];
+    const hourOpts = Array.from({ length: 24 }, (_, h) => {
+      const hh = String(h).padStart(2, '0');
+      return `<option value="${h}" ${Number(cfg.hour) === h ? 'selected' : ''}>${hh}:00 WIB</option>`;
+    }).join('');
+
+    app.innerHTML = `
+      <div class="card">
+        <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px">
+          <div>
+            <h3 style="margin:0">Auto-Email Report NON-TB</h3>
+            <small style="color:var(--muted)">Relay otomatis melalui akun Google <b>planning.gates@gmail.com</b> ke Power Automate Outlook</small>
+          </div>
+          <label style="display:inline-flex;align-items:center;gap:8px;margin:0;background:#F8FAFC;padding:7px 12px;border-radius:9px;border:1px solid var(--border-strong);cursor:pointer">
+            <input type="checkbox" id="aeEnabled" ${cfg.enabled ? 'checked' : ''} style="width:16px;height:16px;margin:0;accent-color:var(--blue)">
+            <span style="font-size:12.5px;font-weight:800;color:var(--navy)">Aktifkan Jadwal</span>
+          </label>
+        </div>
+
+        <div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:10px;padding:12px;margin-bottom:14px">
+          <div style="font-size:12px;font-weight:800;color:#1E40AF;margin-bottom:6px">
+            Info Unit NON-TB yang Belum Close Saat Ini (${openNonTbUics.length} Unit):
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px">
+            ${openNonTbUics.length
+              ? openNonTbUics.map(u => `<span class="pill pill-due">${esc(u)}: ${openNonTbMap[u]} OPEN</span>`).join('')
+              : '<span class="pill pill-active">NIHIL — Semua item NON-TB sudah Closed</span>'}
+          </div>
+          <small style="display:block;color:#475569;margin-top:6px">
+            Penerima dengan UIC <b>NON-TB</b> yang tidak memiliki finding OPEN akan otomatis <b>NONAKTIF (disabled)</b> saat pengiriman. UIC <b>TB</b> selalu dikirim (internal).
+          </small>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:12px">
+          <label>Email Relay Power Automate (@gmf-aeroasia.co.id)
+            <input id="aeRelayTo" class="no-upper" value="${esc(cfg.relayTo || '583453@gmf-aeroasia.co.id')}" placeholder="583453@gmf-aeroasia.co.id">
+          </label>
+          <label>Jam Pengiriman (WIB)
+            <select id="aeHour">${hourOpts}</select>
+          </label>
+        </div>
+
+        <label style="margin-bottom:14px">Hari Pengulangan (Repeat Days)
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px" id="aeDaysWrap">
+            ${dayOpts.map(([val, lbl]) => `
+              <label style="display:inline-flex;align-items:center;gap:6px;margin:0;padding:7px 12px;border-radius:8px;border:1px solid var(--border-strong);background:#fff;cursor:pointer">
+                <input type="checkbox" class="ae-day" value="${val}" ${(cfg.days || []).includes(val) ? 'checked' : ''} style="width:15px;height:15px;margin:0;accent-color:var(--blue)">
+                <span style="font-size:12px;font-weight:700">${lbl}</span>
+              </label>`).join('')}
+          </div>
+        </label>
+
+        <div class="row" style="margin:0;justify-content:flex-end">
+          <button type="button" class="s" id="btnAeSave">Simpan Pengaturan</button>
+          <button type="button" class="p" id="btnAeSendNow" style="width:auto">Kirim Sekarang</button>
+          ${isSuperUser ? `<button type="button" class="ex" id="btnAeTest">TEST KIRIM (583453)</button>` : ''}
+        </div>
+      </div>
+
+      <div class="card">
+        <h4><span>Daftar Penerima Email (TO &amp; CC)</span></h4>
+        <div class="search-bar" style="margin-bottom:12px">
+          <select id="aeNewType" style="flex:0 0 90px;min-width:90px">
+            <option value="TO">TO</option>
+            <option value="CC">CC</option>
+          </select>
+          <input id="aeNewUic" maxlength="3" placeholder="UIC (MISAL: TU / TB)" style="flex:0 0 150px">
+          <input id="aeNewEmail" class="no-upper" placeholder="nama@gmf-aeroasia.co.id" style="flex:1 1 220px">
+          <button type="button" class="p" id="btnAeAddRec" style="width:auto">${ICO.plus}<span>Tambah</span></button>
+        </div>
+
+        <div class="tbl-wrap">
+          <table class="data-tbl compact-tbl" style="min-width:560px">
+            <thead>
+              <tr>
+                <th style="width:70px;text-align:center">Tipe</th>
+                <th style="width:90px;text-align:center">UIC</th>
+                <th>Alamat Email Korporat</th>
+                <th style="width:165px;text-align:center">Status Kirim</th>
+                <th style="width:70px;text-align:center">Hapus</th>
+              </tr>
+            </thead>
+            <tbody id="aeRecBody"></tbody>
+          </table>
+        </div>
+      </div>`;
+
+    const renderRecs = () => {
+      const tb = $('#aeRecBody');
+      if (!recipients.length) {
+        tb.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:16px">Belum ada daftar email penerima.</td></tr>';
+        return;
+      }
+      tb.innerHTML = recipients.map((r, i) => {
+        const u = String(r.uic || '').toUpperCase();
+        const isTb = u.startsWith('TB');
+        const hasOpen = Boolean(openNonTbMap[u]);
+        const active = isTb || hasOpen;
+        return `
+          <tr style="${active ? '' : 'opacity:0.55;background:#F8FAFC'}">
+            <td style="text-align:center"><span class="pill ${r.type === 'TO' ? 'pill-admin' : 'pill-item-nonac'}">${esc(r.type)}</span></td>
+            <td style="text-align:center"><b>${esc(u)}</b></td>
+            <td>${esc(r.email)}</td>
+            <td style="text-align:center">
+              ${isTb
+                ? '<span class="pill pill-active">SELALU KIRIM (TB)</span>'
+                : (hasOpen
+                    ? `<span class="pill pill-active">AKTIF (${openNonTbMap[u]} OPEN)</span>`
+                    : '<span class="pill pill-pending">AUTO-DISABLE</span>')}
+            </td>
+            <td style="text-align:center">
+              <button type="button" class="act-icon-btn del ae-del-rec" data-i="${i}" title="Hapus">${ICO.trash}</button>
+            </td>
+          </tr>`;
+      }).join('');
+
+      tb.querySelectorAll('.ae-del-rec').forEach(btn => {
+        btn.onclick = () => {
+          recipients.splice(Number(btn.dataset.i), 1);
+          renderRecs();
+        };
+      });
+    };
+    renderRecs();
+
+    $('#aeNewUic').oninput = e => {
+      e.target.value = e.target.value.replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
+    };
+
+    $('#btnAeAddRec').onclick = () => {
+      const type = $('#aeNewType').value;
+      const uic = $('#aeNewUic').value.trim().toUpperCase();
+      const email = $('#aeNewEmail').value.trim().toLowerCase();
+      if (!/^[A-Z]{2,3}$/.test(uic)) { toast('UIC wajib 2 atau 3 huruf'); return; }
+      if (!/@gmf-aeroasia\.co\.id$/i.test(email)) { toast('Email wajib menggunakan @gmf-aeroasia.co.id'); return; }
+      recipients.push({ type, uic, email });
+      $('#aeNewUic').value = '';
+      $('#aeNewEmail').value = '';
+      renderRecs();
+      toast('Penerima ditambahkan — klik "Simpan Pengaturan"');
+    };
+
+    const collectCfg = () => ({
+      enabled: $('#aeEnabled').checked,
+      relayTo: $('#aeRelayTo').value.trim().toLowerCase(),
+      hour: Number($('#aeHour').value),
+      days: Array.from(document.querySelectorAll('.ae-day:checked')).map(c => Number(c.value)),
+      recipients
+    });
+
+    $('#btnAeSave').onclick = () => run(async () => {
+      await api('save_auto_email_cfg', collectCfg());
+      toast('Pengaturan Auto-Email berhasil disimpan');
+    }, 'Menyimpan pengaturan Auto-Email...');
+
+    $('#btnAeSendNow').onclick = () => run(async () => {
+      await api('save_auto_email_cfg', collectCfg());
+      const res = await api('send_auto_email_now');
+      toast(`Report dikirim ke relay (${res.sentTo.length} TO, ${res.sentCc.length} CC)`);
+    }, 'Membuat PDF & mengirim ke relay Power Automate...');
+
+    if ($('#btnAeTest')) {
+      $('#btnAeTest').onclick = () => run(async () => {
+        const res = await api('test_auto_email');
+        toast(`TEST KIRIM berhasil ke ${res.sentTo.join(', ')}`);
+      }, 'Menjalankan TEST KIRIM...');
+    }
   });
 }
 
