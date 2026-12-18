@@ -464,6 +464,8 @@ input[type="checkbox"].sel-f{
 .pill-admin{background:#E0F2FE;color:#0369A1}
 .pill-inspector{background:#EDE9FE;color:#5B21B6}
 .pill-responder{background:#DCFCE7;color:#15803D}
+.pill-both{background:#FEF3C7;color:#92400E}
+
 .pill-pending{background:var(--amber-soft);color:#B45309}
 .pill-active{background:#ECFDF5;color:#047857}
 .pill-due{background:var(--red-soft);color:var(--red-text)}
