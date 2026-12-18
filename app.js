@@ -2631,8 +2631,9 @@ function dashView() {
                 <small style="color:var(--muted);flex-shrink:0">${katRows.length} temuan</small>
               </h4>
               ${katRows.length
-                ? `<div style="height:240px"><canvas id="chKatSubDn_${idx}"></canvas></div>`
+                ? `<div style="height:250px"><canvas id="chKatSubDn_${idx}"></canvas></div>`
                 : `<div style="height:120px;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px">Belum ada temuan pada filter ini</div>`}
+
             </div>`;
         }).join('');
 
@@ -2670,7 +2671,8 @@ function dashView() {
               },
               plugins: {
                 legend: {
-                  position: 'bottom',
+                  position: isDesktop() ? 'right' : 'bottom',
+                  align: 'center',
                   labels: {
                     usePointStyle: true,
                     pointStyle: 'circle',
@@ -2679,6 +2681,7 @@ function dashView() {
                     font: { size: 10.5, weight: '600' }
                   }
                 },
+
                 tooltip: {
                   callbacks: {
                     title: items => sKeys[items[0].dataIndex] || '',
