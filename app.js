@@ -11,8 +11,10 @@ const ITEM_FINDINGS = ['SYSTEM', 'CABIN', 'STRUCTURE', 'NON A/C'];
 const ROLE_LABELS = {
   admin: 'ADMINISTRATOR',
   inspector: 'SURVEILLANCE INSPECTOR',
-  responder: 'ACTION RESPONDER'
+  responder: 'ACTION RESPONDER',
+  both: 'INSPECTOR & RESPONDER'
 };
+
 
 const ICO = {
   cam: `<svg class="ico" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>`,
@@ -266,7 +268,7 @@ function nav() {
     $('#sbNav').innerHTML = '';
     return;
   }
-  const canInput = !me || me.r === 'admin' || me.r === 'inspector';
+  const canInput = !me || me.r === 'admin' || me.r === 'inspector' || me.r === 'both';
   const pCount = Number(state.pendingUsers || 0);
   const admLabel = pCount > 0 ? `Admin & Akun <span class="nav-badge">${pCount}</span>` : 'Admin & Akun';
   const items = [
@@ -300,10 +302,11 @@ function go(v) {
       authModal('Silakan login sebagai Surveillance Inspector untuk menginput finding.', () => go('in'));
       return;
     }
-    if (me.r !== 'admin' && me.r !== 'inspector') {
+    if (me.r !== 'admin' && me.r !== 'inspector' && me.r !== 'both') {
       toast('Akses ditolak: Hanya Surveillance Inspector yang dapat menginput finding');
       return;
     }
+
   }
 
   if (v === 'adm' && (!me || me.r !== 'admin')) {
@@ -374,8 +377,10 @@ function authModal(noticeMsg = '', onSuccess = null) {
                 <option value="">-- PILIH ROLE --</option>
                 <option value="inspector">SURVEILLANCE INSPECTOR (INPUT FINDING)</option>
                 <option value="responder">ACTION RESPONDER (JAWAB / FEEDBACK FINDING)</option>
+                <option value="both">INSPECTOR &amp; RESPONDER (INPUT &amp; FEEDBACK)</option>
               </select>
             </label>
+
             <label>Password (Min. 8 karakter, huruf + simbol) <span style="color:var(--red)">*</span>
               <input id="rPw" type="password" autocomplete="new-password" required>
             </label>
@@ -1030,7 +1035,7 @@ function promptExportModal(fmt, filteredIds, totalAllCount) {
 
 function openFeedbackModal(ids, onDone = null) {
   if (!ids.length) return;
-  const canRespond = Boolean(me && (me.r === 'admin' || me.r === 'responder'));
+  const canRespond = Boolean(me && (me.r === 'admin' || me.r === 'responder' || me.r === 'both'));
   if (!me) {
     authModal('Silakan login sebagai Action Responder untuk mengisi tindak lanjut temuan.', () => openFeedbackModal(ids, onDone));
     return;
@@ -1167,7 +1172,7 @@ function canEditFinding(f) {
 function canEditFeedback(f) {
   if (!me || !f || String(f.status || '').toUpperCase() !== 'CLOSED') return false;
   if (me.r === 'admin') return true;
-  if (me.r !== 'responder') return false;
+  if (me.r !== 'responder' && me.r !== 'both') return false;
   const fbbyUpper = String(f.fbby || '').trim().toUpperCase();
   const nipUpper = String(me.nip || '').trim().toUpperCase();
   return fbbyUpper.startsWith(nipUpper + ' ') || fbbyUpper.startsWith(nipUpper + '-');
@@ -1501,7 +1506,8 @@ function listView() {
   let uicFilter = 'ALL';
   let currentFilteredIds = [];
 
-  const canRespond = Boolean(me && (me.r === 'admin' || me.r === 'responder'));
+  const canRespond = Boolean(me && (me.r === 'admin' || me.r === 'responder' || me.r === 'both'));
+
   const canInteractOpen = !me || canRespond;
 
   const allUics = Array.from(new Set([
@@ -1857,7 +1863,8 @@ function dashView() {
   let showAllResponder = false;
   let lastFilteredRows = [];
 
-  const canRespond = Boolean(me && (me.r === 'admin' || me.r === 'responder'));
+  const canRespond = Boolean(me && (me.r === 'admin' || me.r === 'responder' || me.r === 'both'));
+
   const canInteractOpen = !me || canRespond;
 
   const getWeekBounds = iso => {
@@ -3124,8 +3131,16 @@ function dashView() {
       try {
         const pSel = $('#dPeriod');
         const pText = pSel && pSel.options[pSel.selectedIndex] ? pSel.options[pSel.selectedIndex].text : 'SEMUA DATA';
-        const unitLabel = selectedUnit && selectedUnit !== 'ALL' ? `UNIT: ${selectedUnit}` : 'SEMUA UNIT';
+        const scopeLabel = selectedScope === 'TB'
+          ? 'UNIT TB'
+          : selectedScope === 'NON-TB'
+            ? 'NON-TB'
+            : 'ALL DATA';
+        const unitLabel = selectedUnit && selectedUnit !== 'ALL'
+          ? `UNIT: ${selectedUnit}`
+          : scopeLabel;
         const periodLabel = `${pText} | ${unitLabel}`;
+
         toast('Menyusun Executive Summary PDF...');
         const res = await api('generate_ppt', {
           ids: lastFilteredRows.map(x => x.id),
@@ -3374,7 +3389,7 @@ function adminView() {
               </thead>
               <tbody>
                 ${filtered.map(u => {
-                  const roleCls = u.r === 'admin' ? 'pill-admin' : u.r === 'responder' ? 'pill-responder' : 'pill-inspector';
+                  const roleCls = u.r === 'admin' ? 'pill-admin' : u.r === 'responder' ? 'pill-responder' : u.r === 'both' ? 'pill-both' : 'pill-inspector';
                   return `
                     <tr class="${u.st === 'pending' ? 'row-pending' : ''}">
                       <td style="white-space:nowrap"><b>${esc(u.nip)}</b></td>
@@ -3404,7 +3419,8 @@ function adminView() {
       } else {
 
         $('#adminUserList').innerHTML = filtered.map(u => {
-          const roleCls = u.r === 'admin' ? 'pill-admin' : u.r === 'responder' ? 'pill-responder' : 'pill-inspector';
+          const roleCls = u.r === 'admin' ? 'pill-admin' : u.r === 'responder' ? 'pill-responder' : u.r === 'both' ? 'pill-both' : 'pill-inspector';
+
           return `
             <div class="user-card ${u.st === 'pending' ? 'is-pending' : ''}">
               <div style="min-width:200px;flex:1">
@@ -3463,9 +3479,11 @@ function adminView() {
                 <select id="edRole">
                   <option value="inspector" ${target.r === 'inspector' ? 'selected' : ''}>SURVEILLANCE INSPECTOR (INPUT FINDING)</option>
                   <option value="responder" ${target.r === 'responder' ? 'selected' : ''}>ACTION RESPONDER (JAWAB / FEEDBACK)</option>
+                  <option value="both" ${target.r === 'both' ? 'selected' : ''}>INSPECTOR &amp; RESPONDER (INPUT &amp; FEEDBACK)</option>
                   <option value="admin" ${target.r === 'admin' ? 'selected' : ''}>ADMINISTRATOR</option>
                 </select>
               </label>
+
 
               <div class="row" style="margin-top:14px">
                 <button type="button" class="s" id="cancelEd" style="flex:1">Batal</button>
@@ -3566,8 +3584,10 @@ function adminView() {
               <select id="admRole" style="height:40px;margin-top:6px">
                 <option value="inspector">SURVEILLANCE INSPECTOR</option>
                 <option value="responder">ACTION RESPONDER</option>
+                <option value="both">INSPECTOR &amp; RESPONDER</option>
                 <option value="admin">ADMINISTRATOR</option>
               </select>
+
             </label>
 
             <label style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between">
