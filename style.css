@@ -259,12 +259,60 @@ input[type="checkbox"].sel-f{
   color:var(--blue);
 }
 
-/* Period & Unit Filter Bar on Dashboard (1 Row Bagi 2) */
+/* Period, Scope & Unit Filter Bar on Dashboard */
+.dash-scope-bar{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  margin-bottom:10px;
+  flex-wrap:wrap;
+}
+.scope-label{
+  font-size:11px;
+  font-weight:800;
+  color:var(--muted);
+  text-transform:uppercase;
+  letter-spacing:.04em;
+  margin-right:2px;
+}
+.scope-btn{
+  padding:7px 14px;
+  border-radius:8px;
+  font-size:12px;
+  font-weight:800;
+  border:1.5px solid #CBD5E1;
+  background:#F8FAFC;
+  color:#475569;
+  cursor:pointer;
+  transition:all .15s ease;
+}
+.scope-btn:hover{
+  background:#F1F5F9;
+}
+.scope-btn.active[data-scope="TB"]{
+  background:#002240;
+  border-color:#002240;
+  color:#FFFFFF;
+  box-shadow:0 2px 6px rgba(0,34,64,.25);
+}
+.scope-btn.active[data-scope="NON-TB"]{
+  background:#D97706;
+  border-color:#B45309;
+  color:#FFFFFF;
+  box-shadow:0 2px 6px rgba(217,119,6,.28);
+}
+.scope-btn.active[data-scope="ALL"]{
+  background:#0D9488;
+  border-color:#0F766E;
+  color:#FFFFFF;
+  box-shadow:0 2px 6px rgba(13,148,136,.25);
+}
 .dash-filter-bar{
   display:grid;
   grid-template-columns:1fr 1fr;
   gap:10px;
 }
+
 .dash-filter-bar select{
   margin-top:0;
   width:100%;
