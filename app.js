@@ -1524,8 +1524,11 @@ function dashView() {
   };
 
   let periodMode = 'all';
+  let customStart = today;
+  let customEnd = today;
   let selectedUnit = 'ALL';
   let selectedKatDetail = 'ALL';
+
   let showAllInspector = false;
   let showAllResponder = false;
   let lastFilteredRows = [];
@@ -1695,10 +1698,12 @@ function dashView() {
       <div class="dash-filter-bar">
         <select id="dPeriod" aria-label="Filter Periode">
           <option value="all" selected>PERIODE: SEMUA DATA</option>
+          <option value="today">HARI INI (${fmtDateEn(today)})</option>
           <option value="week">WEEK (MINGGU INI)</option>
           <option value="month">MONTH (BULAN INI)</option>
           <option value="weekly">WEEKLY (TREN MINGGUAN ${curYear})</option>
           <option value="monthly">MONTHLY (TREN BULANAN ${curYear})</option>
+          <option value="custom">PILIH PERIODE (RENTANG TANGGAL)</option>
         </select>
 
         <select id="dUnitFilter" aria-label="Filter Unit UIC">
@@ -1706,6 +1711,17 @@ function dashView() {
           ${allUnits.map(u => `<option value="${esc(u)}">UNIT: ${esc(u)}</option>`).join('')}
         </select>
       </div>
+
+      <div id="customDateBar" class="dash-custom-date" hidden>
+        <label>Dari Tanggal
+          <input type="date" id="dDateStart" value="${customStart}">
+        </label>
+        <label>Sampai Tanggal
+          <input type="date" id="dDateEnd" value="${customEnd}">
+        </label>
+        <button type="button" class="p" id="btnApplyDateRange" style="height:40px">Terapkan</button>
+      </div>
+
     </div>
 
     <div class="kpi-grid" id="dashKpis"></div>
@@ -1770,11 +1786,17 @@ function dashView() {
     const rows = state.findings.filter(f => {
       const sIso = parseIsoDate(f.sdate);
       if (selectedUnit !== 'ALL' && String(f.uic || '').toUpperCase() !== selectedUnit) return false;
+      if (periodMode === 'today' && sIso !== today) return false;
       if (periodMode === 'week' && !(sIso >= wkStart && sIso <= wkEnd)) return false;
       if (periodMode === 'month' && !sIso.startsWith(curMonth)) return false;
       if ((periodMode === 'weekly' || periodMode === 'monthly') && !sIso.startsWith(curYear)) return false;
+      if (periodMode === 'custom') {
+        if (customStart && sIso < customStart) return false;
+        if (customEnd && sIso > customEnd) return false;
+      }
       return true;
     });
+
     lastFilteredRows = rows;
 
     const total = rows.length;
@@ -1876,6 +1898,43 @@ function dashView() {
         }
       });
       chartLabels = orderedKeys;
+    } else if (periodMode === 'today') {
+      $('#lblTrendTitle').textContent = `Ringkasan Hari Ini (${fmtDateEn(today)})`;
+      unitName = 'hari';
+      orderedKeys = [today];
+      bucketMap[today] = { inCnt: 0, outCnt: 0, inRows: [], outRows: [] };
+      rows.forEach(x => {
+        const sIso = parseIsoDate(x.sdate);
+        if (sIso === today) {
+          bucketMap[today].inCnt += 1; bucketMap[today].inRows.push(x);
+        }
+        if (x.status === 'CLOSED' && x.fbat) {
+          const cIso = parseIsoDate(x.fbat);
+          if (cIso === today) {
+            bucketMap[today].outCnt += 1; bucketMap[today].outRows.push(x);
+          }
+        }
+      });
+      chartLabels = [fmtDateEn(today)];
+    } else if (periodMode === 'custom') {
+      $('#lblTrendTitle').textContent = `Tren Periode (${fmtDateEn(customStart)} - ${fmtDateEn(customEnd)})`;
+      unitName = 'hari';
+      rows.forEach(x => {
+        const sIso = parseIsoDate(x.sdate);
+        if (sIso && (!customStart || sIso >= customStart) && (!customEnd || sIso <= customEnd)) {
+          if (!bucketMap[sIso]) bucketMap[sIso] = { inCnt: 0, outCnt: 0, inRows: [], outRows: [] };
+          bucketMap[sIso].inCnt += 1; bucketMap[sIso].inRows.push(x);
+        }
+        if (x.status === 'CLOSED' && x.fbat) {
+          const cIso = parseIsoDate(x.fbat);
+          if (cIso && (!customStart || cIso >= customStart) && (!customEnd || cIso <= customEnd)) {
+            if (!bucketMap[cIso]) bucketMap[cIso] = { inCnt: 0, outCnt: 0, inRows: [], outRows: [] };
+            bucketMap[cIso].outCnt += 1; bucketMap[cIso].outRows.push(x);
+          }
+        }
+      });
+      orderedKeys = Object.keys(bucketMap).sort();
+      chartLabels = orderedKeys.map(k => fmtDateEn(k));
     } else if (periodMode === 'month') {
       const mTitle = EN_MONTHS[Number(curMonth.slice(5, 7)) - 1] + ' ' + curYear;
       $('#lblTrendTitle').textContent = `Tren Bulan Ini (${mTitle})`;
@@ -1897,6 +1956,7 @@ function dashView() {
       orderedKeys = Object.keys(bucketMap).sort();
       chartLabels = orderedKeys.map(k => fmtDateEn(k));
     } else {
+
       $('#lblTrendTitle').textContent = 'Tren Temuan Baru vs Penyelesaian (Semua Data)';
       unitName = 'hari';
       rows.forEach(x => {
@@ -2408,8 +2468,26 @@ function dashView() {
   };
 
   renderDash();
-  $('#dPeriod').onchange = e => { periodMode = e.target.value; renderDash(); };
+  $('#dPeriod').onchange = e => {
+    periodMode = e.target.value;
+    const bar = $('#customDateBar');
+    if (bar) bar.hidden = periodMode !== 'custom';
+    renderDash();
+  };
+  if ($('#btnApplyDateRange')) {
+    $('#btnApplyDateRange').onclick = () => {
+      const s = $('#dDateStart').value;
+      const e = $('#dDateEnd').value;
+      if (!s || !e) { toast('Pilih tanggal awal dan tanggal akhir'); return; }
+      if (s > e) { toast('Tanggal awal tidak boleh melebihi tanggal akhir'); return; }
+      customStart = s;
+      customEnd = e;
+      periodMode = 'custom';
+      renderDash();
+    };
+  }
   $('#dUnitFilter').onchange = e => { selectedUnit = e.target.value; renderDash(); };
+
   $('#dKatDetail').onchange = e => { selectedKatDetail = e.target.value; renderDash(); };
   $('#btnToggleInsp').onclick = () => { showAllInspector = !showAllInspector; renderDash(); };
   $('#btnToggleResp').onclick = () => { showAllResponder = !showAllResponder; renderDash(); };
@@ -2942,4 +3020,3 @@ async function checkAndPromptCameraPermission() {
   });
   checkAndPromptCameraPermission();
 })();
-
