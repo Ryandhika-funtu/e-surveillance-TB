@@ -258,8 +258,10 @@ function nav() {
     ['dash', ICO.chart, 'Dashboard'],
     ...(canInput ? [['in', ICO.plus, 'Input Finding']] : []),
     ['list', ICO.list, 'Findings & Feedback'],
+    ['cat', ICO.tbl, 'Kategori Checklist'],
     ...(me && me.r === 'admin' ? [['adm', ICO.admin, admLabel]] : [])
   ];
+
   const html = items.map(([k, i, l]) =>
     `<button type="button" class="${view === k ? 'on' : ''}" data-v="${k}">${i}<span style="display:inline-flex;align-items:center;gap:6px;flex:1">${l}</span></button>`
   ).join('');
@@ -295,8 +297,9 @@ function go(v) {
   }
   view = v;
   nav();
-  ({ dash: dashView, in: inputView, list: listView, adm: adminView })[v]();
+  ({ dash: dashView, in: inputView, list: listView, cat: catView, adm: adminView })[v]();
 }
+
 
 // ----------------------------------------------------------------------------
 // LOGIN, REGISTER & FORCE CHANGE PASSWORD (POP-UP MODAL)
@@ -565,6 +568,174 @@ function compressImage(file) {
   });
 }
 
+function openPhotoMarkupModal(dataUrl) {
+  return new Promise(resolve => {
+    const prev = $('#markupMd');
+    if (prev) prev.remove();
+
+    const ov = document.createElement('div');
+    ov.id = 'markupMd';
+    ov.innerHTML = `
+      <div class="markup-box">
+        <div class="markup-head">
+          <div>
+            <h3>Tandai Foto (Opsional)</h3>
+            <small style="color:var(--muted)">Pilih alat lalu seret di atas foto untuk memberi tanda merah</small>
+          </div>
+          <button type="button" class="s" id="mkCancel" style="padding:6px 12px">Tanpa Tanda</button>
+        </div>
+        <div class="markup-tools">
+          <button type="button" class="mk-btn active" data-tool="circle">Lingkaran</button>
+          <button type="button" class="mk-btn" data-tool="arrow">Panah</button>
+          <button type="button" class="mk-btn" data-tool="pen">Coret</button>
+          <span style="flex:1"></span>
+          <button type="button" class="s" id="mkUndo" style="padding:6px 10px;font-size:12px">Undo</button>
+          <button type="button" class="d" id="mkReset" style="padding:6px 10px;font-size:12px">Reset</button>
+        </div>
+        <div class="markup-canvas-wrap">
+          <canvas id="mkCanvas"></canvas>
+        </div>
+        <div class="markup-foot">
+          <button type="button" class="p" id="mkDone" style="width:auto;padding:9px 20px">Gunakan Foto</button>
+        </div>
+      </div>`;
+    document.body.append(ov);
+
+    const canvas = ov.querySelector('#mkCanvas');
+    const ctx = canvas.getContext('2d');
+    const img = new Image();
+    let tool = 'circle';
+    let shapes = []; // { type, x1, y1, x2, y2, pts }
+    let drawing = false;
+    let cur = null;
+
+    const strokeColor = '#EF4444';
+    const getLineWidth = () => Math.max(4, Math.round(canvas.width / 160));
+
+    const drawArrow = (x1, y1, x2, y2, lw) => {
+      const headLen = Math.max(18, lw * 4.2);
+      const angle = Math.atan2(y2 - y1, x2 - x1);
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x2, y2);
+      ctx.lineTo(x2 - headLen * Math.cos(angle - Math.PI / 6), y2 - headLen * Math.sin(angle - Math.PI / 6));
+      ctx.lineTo(x2 - headLen * Math.cos(angle + Math.PI / 6), y2 - headLen * Math.sin(angle + Math.PI / 6));
+      ctx.closePath();
+      ctx.fillStyle = strokeColor;
+      ctx.fill();
+    };
+
+    const drawShape = s => {
+      const lw = getLineWidth();
+      ctx.strokeStyle = strokeColor;
+      ctx.lineWidth = lw;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      if (s.type === 'circle') {
+        const cx = (s.x1 + s.x2) / 2;
+        const cy = (s.y1 + s.y2) / 2;
+        const rx = Math.abs(s.x2 - s.x1) / 2;
+        const ry = Math.abs(s.y2 - s.y1) / 2;
+        if (rx < 2 && ry < 2) return;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (s.type === 'arrow') {
+        drawArrow(s.x1, s.y1, s.x2, s.y2, lw);
+      } else if (s.type === 'pen' && s.pts && s.pts.length > 1) {
+        ctx.beginPath();
+        ctx.moveTo(s.pts[0].x, s.pts[0].y);
+        for (let i = 1; i < s.pts.length; i++) ctx.lineTo(s.pts[i].x, s.pts[i].y);
+        ctx.stroke();
+      }
+    };
+
+    const redraw = () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      shapes.forEach(drawShape);
+      if (cur) drawShape(cur);
+    };
+
+    const getPos = e => {
+      const rect = canvas.getBoundingClientRect();
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      return {
+        x: (clientX - rect.left) * (canvas.width / rect.width),
+        y: (clientY - rect.top) * (canvas.height / rect.height)
+      };
+    };
+
+    const startDraw = e => {
+      e.preventDefault();
+      drawing = true;
+      const p = getPos(e);
+      cur = tool === 'pen'
+        ? { type: 'pen', pts: [p] }
+        : { type: tool, x1: p.x, y1: p.y, x2: p.x, y2: p.y };
+      redraw();
+    };
+
+    const moveDraw = e => {
+      if (!drawing || !cur) return;
+      e.preventDefault();
+      const p = getPos(e);
+      if (cur.type === 'pen') cur.pts.push(p);
+      else { cur.x2 = p.x; cur.y2 = p.y; }
+      redraw();
+    };
+
+    const endDraw = () => {
+      if (!drawing || !cur) return;
+      drawing = false;
+      shapes.push(cur);
+      cur = null;
+      redraw();
+    };
+
+    img.onload = () => {
+      canvas.width = img.naturalWidth || img.width;
+      canvas.height = img.naturalHeight || img.height;
+      redraw();
+    };
+    img.src = dataUrl;
+
+    canvas.addEventListener('mousedown', startDraw);
+    canvas.addEventListener('mousemove', moveDraw);
+    window.addEventListener('mouseup', endDraw);
+    canvas.addEventListener('touchstart', startDraw, { passive: false });
+    canvas.addEventListener('touchmove', moveDraw, { passive: false });
+    canvas.addEventListener('touchend', endDraw);
+
+    ov.querySelectorAll('.mk-btn').forEach(btn => {
+      btn.onclick = () => {
+        tool = btn.dataset.tool;
+        ov.querySelectorAll('.mk-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+      };
+    });
+
+    const cleanup = () => {
+      window.removeEventListener('mouseup', endDraw);
+      ov.remove();
+    };
+
+    ov.querySelector('#mkUndo').onclick = () => { shapes.pop(); redraw(); };
+    ov.querySelector('#mkReset').onclick = () => { shapes = []; redraw(); };
+    ov.querySelector('#mkCancel').onclick = () => { cleanup(); resolve(dataUrl); };
+    ov.querySelector('#mkDone').onclick = () => {
+      const out = shapes.length ? canvas.toDataURL('image/jpeg', 0.82) : dataUrl;
+      cleanup();
+      resolve(out);
+    };
+  });
+}
+
 function inputView() {
   if (me && me.mustChange) {
     forceChangePasswordView();
@@ -680,9 +851,12 @@ function inputView() {
   const onFile = async e => {
     const f = e.target.files[0];
     if (!f) return;
-    photoData = await compressImage(f);
+    const raw = await compressImage(f);
+    photoData = await openPhotoMarkupModal(raw);
     renderPhoto();
+    e.target.value = '';
   };
+
   $('#inpCam').onchange = onFile;
   $('#inpGal').onchange = onFile;
 
@@ -917,10 +1091,12 @@ function openFeedbackModal(ids, onDone = null) {
   const onFbFile = async e => {
     const f = e.target.files[0];
     if (!f) return;
-    fbPhoto = await compressImage(f);
+    const raw = await compressImage(f);
+    fbPhoto = await openPhotoMarkupModal(raw);
     renderFbPhoto();
     e.target.value = '';
   };
+
   ov.querySelector('#fbCam').onchange = onFbFile;
   ov.querySelector('#fbGal').onchange = onFbFile;
 
@@ -968,6 +1144,99 @@ function canEditFinding(f) {
   const nipUpper = String(me.nip || '').trim().toUpperCase();
   return cbyUpper.startsWith(nipUpper + ' ') || cbyUpper.startsWith(nipUpper + '-');
 }
+
+function canEditFeedback(f) {
+  if (!me || !f || String(f.status || '').toUpperCase() !== 'CLOSED') return false;
+  if (me.r === 'admin') return true;
+  if (me.r !== 'responder') return false;
+  const fbbyUpper = String(f.fbby || '').trim().toUpperCase();
+  const nipUpper = String(me.nip || '').trim().toUpperCase();
+  return fbbyUpper.startsWith(nipUpper + ' ') || fbbyUpper.startsWith(nipUpper + '-');
+}
+
+function openEditFeedbackModal(f, onDone = null) {
+  if (!canEditFeedback(f)) {
+    toast('Akses ditolak: Hanya Responder pengisi tindak lanjut atau Administrator yang dapat mengedit');
+    return;
+  }
+  const prev = $('#editFbMd');
+  if (prev) prev.remove();
+
+  let edFbPhoto = '';
+  const ov = document.createElement('div');
+  ov.id = 'editFbMd';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.6);backdrop-filter:blur(2px);z-index:66;display:flex;align-items:center;justify-content:center;padding:16px';
+  ov.innerHTML = `
+    <div class="sheet" style="max-width:520px">
+      <h3>Edit Tindak Lanjut (${esc(f.id)})</h3>
+      <p style="font-size:12px;color:var(--muted);margin-top:-6px;margin-bottom:12px">
+        Dijawab oleh: <b>${esc(f.fbby || '-')}</b> (${esc(f.div || '-')})
+      </p>
+
+      <label>Tindakan Perbaikan / Corrective Action <span style="color:var(--red)">*</span>
+        <textarea id="edFbText" rows="3">${esc(f.fb || '')}</textarea>
+      </label>
+
+      <label>Foto Bukti Perbaikan (Kosongkan jika tidak ingin mengganti foto)
+        <input type="file" id="edFbCam" accept="image/*" capture="environment" hidden>
+        <input type="file" id="edFbGal" accept="image/*" hidden>
+        <div class="photo-box" id="edFbPhotoBox" style="margin-top:6px"></div>
+      </label>
+
+      <div class="row" style="margin-top:14px;margin-bottom:0">
+        <button type="button" class="s" id="btnCancelEditFb" style="flex:1">Batal</button>
+        <button type="button" class="p" id="btnSaveEditFb" style="flex:1">Simpan Perubahan</button>
+      </div>
+    </div>`;
+  document.body.append(ov);
+
+  const renderEdFbPhoto = () => {
+    const box = ov.querySelector('#edFbPhotoBox');
+    const previewUrl = edFbPhoto || f.fbphoto || '';
+    box.innerHTML = previewUrl
+      ? `<div class="photo-preview"><img src="${previewUrl}" alt="Foto Perbaikan"></div>
+         <div class="photo-actions" style="margin-top:8px">
+           <button type="button" class="s" id="btnEdFbCam">${ICO.cam}<span>Foto Ulang</span></button>
+           <button type="button" class="s" id="btnEdFbGal">${ICO.gal}<span>Ganti Galeri</span></button>
+         </div>`
+      : `<div class="photo-actions">
+           <button type="button" class="s" id="btnEdFbCam">${ICO.cam}<span>Ambil Foto</span></button>
+           <button type="button" class="s" id="btnEdFbGal">${ICO.gal}<span>Upload Galeri</span></button>
+         </div>`;
+    ov.querySelector('#btnEdFbCam').onclick = () => ov.querySelector('#edFbCam').click();
+    ov.querySelector('#btnEdFbGal').onclick = () => ov.querySelector('#edFbGal').click();
+  };
+  renderEdFbPhoto();
+
+  const onEdFbFile = async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const raw = await compressImage(file);
+    edFbPhoto = await openPhotoMarkupModal(raw);
+    renderEdFbPhoto();
+    e.target.value = '';
+  };
+
+  ov.querySelector('#edFbCam').onchange = onEdFbFile;
+  ov.querySelector('#edFbGal').onchange = onEdFbFile;
+
+  ov.querySelector('#btnCancelEditFb').onclick = () => ov.remove();
+  ov.querySelector('#btnSaveEditFb').onclick = () => run(async () => {
+    const fbVal = (ov.querySelector('#edFbText')?.value || '').trim().toUpperCase();
+    if (!fbVal) throw new Error('Tindakan perbaikan / Corrective Action wajib diisi');
+    await api('edit_feedback', {
+      id: f.id,
+      fb: fbVal,
+      fbphoto: edFbPhoto
+    });
+    await loadAll();
+    ov.remove();
+    toast(`Tindak lanjut ${f.id} berhasil diperbarui`);
+    if (typeof onDone === 'function') onDone();
+    else go(view);
+  });
+}
+
 
 function openEditFindingModal(f, onDone = null) {
   if (!canEditFinding(f)) {
@@ -1069,10 +1338,12 @@ function openEditFindingModal(f, onDone = null) {
   const onEdFile = async e => {
     const file = e.target.files[0];
     if (!file) return;
-    edPhoto = await compressImage(file);
+    const raw = await compressImage(file);
+    edPhoto = await openPhotoMarkupModal(raw);
     renderEdPhoto();
     e.target.value = '';
   };
+
   ov.querySelector('#edCam').onchange = onEdFile;
   ov.querySelector('#edGal').onchange = onEdFile;
 
@@ -1182,7 +1453,8 @@ function renderFindingCardHtml(f, { today, repInfo, canRespond, canInteractOpen,
       <div style="font-size:12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
         <span>UIC: <b>${esc(f.uic)}</b> &bull; Inspector: <b>${esc(f.cby || '-')}</b>${f.div ? ` &bull; Unit Respon: <b>${esc(f.div)}</b>` : ''}</span>
         <span style="display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap">
-          ${editable ? `<button type="button" class="s btn-edit-finding" data-edit-id="${esc(f.id)}" style="padding:4px 10px;font-size:11.5px">${ICO.edit}<span>Edit</span></button>` : ''}
+          ${editable ? `<button type="button" class="s btn-edit-finding" data-edit-id="${esc(f.id)}" style="padding:4px 10px;font-size:11.5px">${ICO.edit}<span>Edit Finding</span></button>` : ''}
+          ${canEditFeedback(f) ? `<button type="button" class="ex btn-edit-fb" data-edit-fb-id="${esc(f.id)}" style="padding:4px 10px;font-size:11.5px">${ICO.edit}<span>Edit Respon</span></button>` : ''}
           ${clickable ? `<b style="color:var(--blue);font-size:12px">${me ? 'Ketuk kartu untuk tindak lanjut &rarr;' : 'Login untuk tindak lanjut &rarr;'}</b>` : ''}
           ${f.photo ? `<a href="${esc(f.photo)}" target="_blank" class="photo-pill-btn temuan">${ICO.cam}<span>Foto Temuan</span></a>` : ''}
           ${f.fbphoto ? `<a href="${esc(f.fbphoto)}" target="_blank" class="photo-pill-btn perbaikan">${ICO.gal}<span>Foto Perbaikan</span></a>` : ''}
@@ -1383,7 +1655,8 @@ function listView() {
                     </td>
                     <td>
                       <div style="display:flex;flex-direction:column;gap:5px;align-items:flex-start">
-                        ${canEditFinding(f) ? `<button type="button" class="s btn-edit-finding" data-edit-id="${esc(f.id)}" style="padding:4px 9px;font-size:11px">${ICO.edit}<span>Edit</span></button>` : ''}
+                        ${canEditFinding(f) ? `<button type="button" class="s btn-edit-finding" data-edit-id="${esc(f.id)}" style="padding:4px 9px;font-size:11px">${ICO.edit}<span>Edit Finding</span></button>` : ''}
+                        ${canEditFeedback(f) ? `<button type="button" class="ex btn-edit-fb" data-edit-fb-id="${esc(f.id)}" style="padding:4px 9px;font-size:11px">${ICO.edit}<span>Edit Respon</span></button>` : ''}
                         ${f.photo ? `<a href="${esc(f.photo)}" target="_blank" class="photo-pill-btn temuan">${ICO.cam}<span>Temuan</span></a>` : '<span style="color:var(--muted)">-</span>'}
                         ${f.fbphoto ? `<a href="${esc(f.fbphoto)}" target="_blank" class="photo-pill-btn perbaikan">${ICO.gal}<span>Perbaikan</span></a>` : ''}
                       </div>
@@ -1415,6 +1688,15 @@ function listView() {
         if (target) openEditFindingModal(target, () => listView());
       };
     });
+
+    $('#findingList').querySelectorAll('.btn-edit-fb').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation();
+        const target = state.findings.find(x => x.id === btn.dataset.editFbId);
+        if (target) openEditFeedbackModal(target, () => listView());
+      };
+    });
+
 
     $('#findingList').querySelectorAll('.sel-f').forEach(chk => {
       chk.onclick = e => e.stopPropagation();
@@ -2572,8 +2854,124 @@ function dashView() {
 
 
 // ----------------------------------------------------------------------------
+// MENU KATEGORI & CHECKLIST (SHEET "Cat" - WARNA SAMA SEPERTI INPUT FINDING)
+// ----------------------------------------------------------------------------
+function catView() {
+  const isAdmin = Boolean(me && me.r === 'admin');
+  const katKeys = Object.keys(state.katMap || {});
+
+  app.innerHTML = `
+    <div class="card">
+      <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">
+        <div>
+          <h3 style="margin:0">Daftar Kategori &amp; Checklist</h3>
+          <small style="color:var(--muted)">Sumber data master langsung dari sheet <b>Cat</b> (otomatis terhubung ke dropdown Input Finding)</small>
+        </div>
+        ${isAdmin ? `
+          <button type="button" class="p" id="btnAddCatItem" style="width:auto">
+            ${ICO.plus}<span>Tambah Kategori / Sub-Item</span>
+          </button>` : ''}
+      </div>
+    </div>
+
+    <div id="catListWrap">
+      ${!katKeys.length
+        ? '<div class="card">Belum ada data kategori pada sheet Cat.</div>'
+        : katKeys.map((kat, idx) => {
+            const themeCls = 'kat-theme-' + (Math.max(0, idx) % 5);
+            const items = state.katMap[kat] || [];
+            return `
+              <div class="card" style="padding:14px 16px">
+                <div class="kat-tbl-wrap ${themeCls}" style="margin-top:0">
+                  <table class="kat-tbl">
+                    <thead>
+                      <tr>
+                        <th style="width:52px">No</th>
+                        <th>${esc(kat.toUpperCase())} (${items.length} Item)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${items.map((sub, i) => `
+                        <tr>
+                          <td style="text-align:center;font-weight:700">${i + 1}</td>
+                          <td>${esc(String(sub).toUpperCase())}</td>
+                        </tr>`).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              </div>`;
+          }).join('')}
+    </div>`;
+
+  if (isAdmin && $('#btnAddCatItem')) {
+    $('#btnAddCatItem').onclick = () => {
+      const prev = $('#catMd');
+      if (prev) prev.remove();
+
+      const ov = document.createElement('div');
+      ov.id = 'catMd';
+      ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);backdrop-filter:blur(2px);z-index:66;display:flex;align-items:center;justify-content:center;padding:16px';
+      ov.innerHTML = `
+        <div class="sheet" style="max-width:460px">
+          <h3>Tambah Kategori / Sub-Item Baru</h3>
+          <p style="font-size:12px;color:var(--muted);margin-top:-6px;margin-bottom:12px">
+            Pilih kategori yang sudah ada untuk menambah <b>Sub-Item</b>, atau pilih <b>+ Buat Kategori Baru</b>.
+          </p>
+
+          <label>Kategori <span style="color:var(--red)">*</span>
+            <select id="catSelMode">
+              ${katKeys.map(k => `<option value="${esc(k)}">${esc(k.toUpperCase())}</option>`).join('')}
+              <option value="__NEW__">+ BUAT KATEGORI BARU...</option>
+            </select>
+          </label>
+
+          <label id="catNewWrap" hidden>Nama Kategori Baru <span style="color:var(--red)">*</span>
+            <input id="catNewName" placeholder="CONTOH: F. TOOL & EQUIPMENT CONTROL">
+          </label>
+
+          <label>Sub-Item / Checklist Baru <span style="color:var(--red)">*</span>
+            <textarea id="catNewSub" rows="2" placeholder="CONTOH: CALIBRATION TAG EXPIRED ON TORQUE WRENCH"></textarea>
+          </label>
+
+          <div class="row" style="margin-top:14px;margin-bottom:0">
+            <button type="button" class="s" id="btnCancelCat" style="flex:1">Batal</button>
+            <button type="button" class="p" id="btnSaveCat" style="flex:1">Simpan ke Sheet Cat</button>
+          </div>
+        </div>`;
+      document.body.append(ov);
+
+      const syncMode = () => {
+        const isNew = ov.querySelector('#catSelMode').value === '__NEW__';
+        ov.querySelector('#catNewWrap').hidden = !isNew;
+      };
+      syncMode();
+      ov.querySelector('#catSelMode').onchange = syncMode;
+      ov.querySelector('#btnCancelCat').onclick = () => ov.remove();
+
+      ov.querySelector('#btnSaveCat').onclick = () => run(async () => {
+        const modeVal = ov.querySelector('#catSelMode').value;
+        const katVal = modeVal === '__NEW__'
+          ? ov.querySelector('#catNewName').value.trim().toUpperCase()
+          : modeVal.trim().toUpperCase();
+        const subVal = ov.querySelector('#catNewSub').value.trim().toUpperCase();
+
+        if (!katVal) throw new Error('Nama Kategori wajib diisi');
+        if (!subVal) throw new Error('Sub-Item / Checklist wajib diisi');
+
+        await api('add_cat', { kat: katVal, sub: subVal });
+        await loadAll();
+        ov.remove();
+        toast(`Item berhasil ditambahkan ke kategori "${katVal}"`);
+        catView();
+      });
+    };
+  }
+}
+
+// ----------------------------------------------------------------------------
 // ADMIN PANEL: MANAJEMEN & APPROVAL AKUN BARU (POP-UP MODAL)
 // ----------------------------------------------------------------------------
+
 function adminView() {
   if (!me || me.r !== 'admin') {
     toast('Khusus Administrator');
