@@ -3354,11 +3354,19 @@ function adminView() {
     const renderUsers = () => {
       const q = $('#uSearch').value.trim().toUpperCase();
 
-      const filtered = users.filter(u => {
-        if (!q) return true;
-        const searchable = [u.n, u.nip, u.div, u.r, ROLE_LABELS[u.r] || '', u.st].join(' ').toUpperCase();
-        return q.split(/\s+/).every(term => searchable.includes(term));
-      });
+      const filtered = users
+        .filter(u => {
+          if (!q) return true;
+          const searchable = [u.n, u.nip, u.div, u.r, ROLE_LABELS[u.r] || '', u.st].join(' ').toUpperCase();
+          return q.split(/\s+/).every(term => searchable.includes(term));
+        })
+        .sort((a, b) => {
+          const pA = a.st === 'pending' ? 0 : 1;
+          const pB = b.st === 'pending' ? 0 : 1;
+          if (pA !== pB) return pA - pB;
+          return String(a.n || '').localeCompare(String(b.n || ''), 'id', { sensitivity: 'base' });
+        });
+
 
       if (!filtered.length) {
         $('#adminUserList').innerHTML = '<div style="font-size:13px;color:var(--muted);padding:12px 0">Tidak ada pengguna sesuai filter.</div>';
