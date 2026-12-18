@@ -3554,12 +3554,51 @@ function adminView() {
       });
 
       app.querySelectorAll('button[data-del]').forEach(btn => {
-        btn.onclick = () => run(async () => {
-          await api('del_user', { nip: btn.dataset.del });
-          toast('Pengguna dihapus');
-          adminView();
-        });
+        btn.onclick = () => {
+          const target = users.find(x => x.nip === btn.dataset.del);
+          if (!target) return;
+
+          const prev = $('#delUserMd');
+          if (prev) prev.remove();
+
+          const ov = document.createElement('div');
+          ov.id = 'delUserMd';
+          ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);backdrop-filter:blur(2px);z-index:70;display:flex;align-items:center;justify-content:center;padding:16px';
+          ov.innerHTML = `
+            <div class="sub-box" style="max-width:420px;text-align:center">
+              <div style="width:48px;height:48px;border-radius:12px;background:#FEE2E2;color:var(--red);display:inline-flex;align-items:center;justify-content:center;margin-bottom:10px">
+                ${ICO.trash}
+              </div>
+              <h3 style="margin-bottom:6px;color:var(--navy)">Konfirmasi Hapus Pengguna</h3>
+              <p style="font-size:13px;color:var(--muted);line-height:1.5;margin:0 0 12px">
+                Apakah Anda yakin ingin menghapus akun pengguna berikut?
+              </p>
+              <div style="background:#F8FAFC;border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:14px;text-align:left;font-size:12.5px">
+                <div style="font-weight:800;color:var(--navy);font-size:14px">${esc(target.n)}</div>
+                <div style="color:var(--muted);margin-top:2px">NIP: <b>${esc(target.nip)}</b> &bull; Unit: <b>${esc(target.div || '-')}</b></div>
+                <div style="color:var(--muted);margin-top:2px">Role: <b>${esc(ROLE_LABELS[target.r] || target.r)}</b></div>
+              </div>
+              <p style="font-size:11.5px;color:#B91C1C;margin:0 0 14px;font-weight:600">
+                Tindakan ini tidak dapat dibatalkan.
+              </p>
+              <div class="row" style="margin:0;gap:8px">
+                <button type="button" class="s" id="cancelDelUser" style="flex:1">Batal</button>
+                <button type="button" class="d" id="confirmDelUser" style="flex:1;background:var(--red);color:#fff;border-color:var(--red)">Ya, Hapus</button>
+              </div>
+            </div>`;
+          document.body.append(ov);
+
+          ov.onclick = e => { if (e.target === ov) ov.remove(); };
+          ov.querySelector('#cancelDelUser').onclick = () => ov.remove();
+          ov.querySelector('#confirmDelUser').onclick = () => run(async () => {
+            await api('del_user', { nip: target.nip });
+            ov.remove();
+            toast(`Pengguna ${target.n} berhasil dihapus`);
+            adminView();
+          });
+        };
       });
+
     };
 
     renderUsers();
