@@ -2033,7 +2033,13 @@ function dashView() {
         <button type="button" class="p" id="btnApplyDateRange" style="height:40px">Terapkan</button>
       </div>
 
+      <div id="activeFilterBanner" class="active-filter-banner" hidden>
+        <span id="activeFilterTxt"></span>
+        <button type="button" id="btnClearUnitFilter">Reset Filter Unit</button>
+      </div>
+
     </div>
+
 
     <div class="kpi-grid" id="dashKpis"></div>
 
@@ -2122,7 +2128,22 @@ function dashView() {
 
     lastFilteredRows = rows;
 
+    const unitSelEl = $('#dUnitFilter');
+    if (unitSelEl) {
+      unitSelEl.classList.toggle('is-filtered', selectedUnit !== 'ALL');
+    }
+    const afBanner = $('#activeFilterBanner');
+    if (afBanner) {
+      if (selectedUnit !== 'ALL') {
+        afBanner.hidden = false;
+        $('#activeFilterTxt').textContent = `FILTER UNIT AKTIF: ${selectedUnit} — Dashboard & Executive Summary menampilkan data unit ${selectedUnit} saja.`;
+      } else {
+        afBanner.hidden = true;
+      }
+    }
+
     const total = rows.length;
+
     const closedList = rows.filter(x => x.status === 'CLOSED');
     const openList = rows.filter(x => x.status !== 'CLOSED');
     const overdueList = rows.filter(x => {
@@ -2834,6 +2855,33 @@ function dashView() {
     });
 
     const unitRows = Object.values(unitStats).sort((a, b) => b.all.length - a.all.length);
+    const tbUnitRows = unitRows.filter(st => st.unit.startsWith('TB'));
+    const otherUnitRows = unitRows.filter(st => !st.unit.startsWith('TB'));
+
+    const renderMatrixRow = st => {
+      const topKat = Object.entries(st.kats).sort((a, b) => b[1] - a[1])[0];
+      const rateU = st.all.length ? Math.round((st.closed.length / st.all.length) * 100) : 0;
+      const scaleColor = rateU === 100 ? '#0D9488' : rateU >= 70 ? '#0284C7' : rateU >= 40 ? '#D97706' : '#64748B';
+      return `
+        <tr>
+          <td><button type="button" class="s unit-drill" data-u="${esc(st.unit)}" data-m="all" style="padding:4px 10px;font-weight:800;color:var(--navy)">${esc(st.unit)}</button></td>
+          <td style="text-align:center"><button type="button" class="s unit-drill" data-u="${esc(st.unit)}" data-m="all" style="padding:3px 10px;font-weight:800">${st.all.length}</button></td>
+          <td style="text-align:center"><button type="button" class="s unit-drill" data-u="${esc(st.unit)}" data-m="open" style="padding:3px 10px;background:#FEF3C7;color:#92400E;border-color:#FDE68A;font-weight:700">${st.open.length}</button></td>
+          <td style="text-align:center">
+            <div class="unit-drill scale-bar-wrap" data-u="${esc(st.unit)}" data-m="closed" title="Klik untuk melihat detail Closed">
+              <span style="font-size:11.5px;font-weight:800;color:${scaleColor}">${st.closed.length}/${st.all.length} (${rateU}%)</span>
+              <div class="scale-bar-track">
+                <div class="scale-bar-fill" style="width:${rateU}%;background:${scaleColor}"></div>
+              </div>
+            </div>
+          </td>
+          <td style="text-align:center"><button type="button" class="s unit-drill" data-u="${esc(st.unit)}" data-m="overdue" style="padding:3px 10px;color:#002240;font-weight:700">${st.overdue.length}</button></td>
+          <td style="text-align:center"><button type="button" class="s unit-drill" data-u="${esc(st.unit)}" data-m="repUnit" style="padding:3px 10px;color:#7c3aed;font-weight:700">${st.repUnit.length}</button></td>
+          <td style="text-align:center"><button type="button" class="s unit-drill" data-u="${esc(st.unit)}" data-m="repAny" style="padding:3px 10px;color:#9d174d;font-weight:700">${st.repAny.length}</button></td>
+          <td style="font-size:12px">${topKat ? `<b>${esc(topKat[0])}</b> (${topKat[1]})` : '-'}</td>
+        </tr>`;
+    };
+
     if (!unitRows.length) {
       $('#unitMatrixWrap').innerHTML = '<div style="font-size:12.5px;color:var(--muted);padding:8px 0">Belum ada data temuan per unit pada filter ini.</div>';
     } else {
@@ -2853,7 +2901,6 @@ function dashView() {
             <thead>
               <tr>
                 <th>Unit (UIC)</th>
-
                 <th style="text-align:center">Total</th>
                 <th style="text-align:center">Open</th>
                 <th style="text-align:center">Closed</th>
@@ -2863,35 +2910,18 @@ function dashView() {
                 <th>Sub-Item Dominan</th>
               </tr>
             </thead>
-
             <tbody>
-              ${unitRows.map(st => {
-                const topKat = Object.entries(st.kats).sort((a, b) => b[1] - a[1])[0];
-                const rateU = st.all.length ? Math.round((st.closed.length / st.all.length) * 100) : 0;
-                const scaleColor = rateU === 100 ? '#0D9488' : rateU >= 70 ? '#0284C7' : rateU >= 40 ? '#D97706' : '#64748B';
-                return `
-                  <tr>
-                    <td><button type="button" class="s unit-drill" data-u="${esc(st.unit)}" data-m="all" style="padding:4px 10px;font-weight:800;color:var(--navy)">${esc(st.unit)}</button></td>
-                    <td style="text-align:center"><button type="button" class="s unit-drill" data-u="${esc(st.unit)}" data-m="all" style="padding:3px 10px;font-weight:800">${st.all.length}</button></td>
-                    <td style="text-align:center"><button type="button" class="s unit-drill" data-u="${esc(st.unit)}" data-m="open" style="padding:3px 10px;background:#FEF3C7;color:#92400E;border-color:#FDE68A;font-weight:700">${st.open.length}</button></td>
-                    <td style="text-align:center">
-                      <div class="unit-drill scale-bar-wrap" data-u="${esc(st.unit)}" data-m="closed" title="Klik untuk melihat detail Closed">
-                        <span style="font-size:11.5px;font-weight:800;color:${scaleColor}">${st.closed.length}/${st.all.length} (${rateU}%)</span>
-                        <div class="scale-bar-track">
-                          <div class="scale-bar-fill" style="width:${rateU}%;background:${scaleColor}"></div>
-                        </div>
-                      </div>
-                    </td>
-                    <td style="text-align:center"><button type="button" class="s unit-drill" data-u="${esc(st.unit)}" data-m="overdue" style="padding:3px 10px;color:#002240;font-weight:700">${st.overdue.length}</button></td>
-                    <td style="text-align:center"><button type="button" class="s unit-drill" data-u="${esc(st.unit)}" data-m="repUnit" style="padding:3px 10px;color:#7c3aed;font-weight:700">${st.repUnit.length}</button></td>
-                    <td style="text-align:center"><button type="button" class="s unit-drill" data-u="${esc(st.unit)}" data-m="repAny" style="padding:3px 10px;color:#9d174d;font-weight:700">${st.repAny.length}</button></td>
-                    <td style="font-size:12px">${topKat ? `<b>${esc(topKat[0])}</b> (${topKat[1]})` : '-'}</td>
-                  </tr>`;
-              }).join('')}
-
+              ${tbUnitRows.map(renderMatrixRow).join('')}
+              ${otherUnitRows.length ? `
+                <tr class="matrix-divider-row">
+                  <td colspan="8">DINAS LAIN / NON-TB (${otherUnitRows.length} UNIT)</td>
+                </tr>
+                ${otherUnitRows.map(renderMatrixRow).join('')}
+              ` : ''}
             </tbody>
           </table>
         </div>`;
+
 
       $('#unitMatrixWrap').querySelectorAll('.unit-drill').forEach(btn => {
         btn.onclick = () => {
@@ -3009,6 +3039,15 @@ function dashView() {
     dashFilters.selectedUnit = selectedUnit;
     renderDash();
   };
+  if ($('#btnClearUnitFilter')) {
+    $('#btnClearUnitFilter').onclick = () => {
+      selectedUnit = 'ALL';
+      dashFilters.selectedUnit = 'ALL';
+      if ($('#dUnitFilter')) $('#dUnitFilter').value = 'ALL';
+      renderDash();
+    };
+  }
+
 
   $('#dKatDetail').onchange = e => {
     selectedKatDetail = e.target.value;
