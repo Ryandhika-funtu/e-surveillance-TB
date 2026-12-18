@@ -812,3 +812,13 @@ nav button.on{color:var(--navy);background:var(--blue-soft)}
 .matrix-tbl tr:hover td:first-child{
   background: #F8FAFC;
 }
+
+.data-tbl tbody tr.row-closed td{
+  background:#F0FDF4;
+}
+.data-tbl tbody tr.row-closed td:first-child{
+  box-shadow:inset 4px 0 0 #10B981;
+}
+.data-tbl tbody tr.row-closed:hover td{
+  background:#DCFCE7;
+}
