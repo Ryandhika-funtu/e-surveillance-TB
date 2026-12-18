@@ -135,6 +135,14 @@ let state = { findings: [], katMap: {}, uics: [], divs: [], calc: {} };
 let view = 'dash';
 let photoData = '';
 let selectedSubItem = '';
+let dashFilters = {
+  periodMode: 'all',
+  customStart: '',
+  customEnd: '',
+  selectedUnit: 'ALL',
+  selectedKatDetail: 'ALL'
+};
+
 
 
 
@@ -1825,11 +1833,12 @@ function dashView() {
     if (cv) charts[key] = new Chart(cv, cfg);
   };
 
-  let periodMode = 'all';
-  let customStart = today;
-  let customEnd = today;
-  let selectedUnit = 'ALL';
-  let selectedKatDetail = 'ALL';
+  let periodMode = dashFilters.periodMode || 'all';
+  let customStart = dashFilters.customStart || today;
+  let customEnd = dashFilters.customEnd || today;
+  let selectedUnit = dashFilters.selectedUnit || 'ALL';
+  let selectedKatDetail = dashFilters.selectedKatDetail || 'ALL';
+
 
   let showAllInspector = false;
   let showAllResponder = false;
@@ -2964,9 +2973,18 @@ function dashView() {
     });
   };
 
+  // Sinkronkan UI filter dengan state terakhir (agar auto-refresh tidak meng-unfilter)
+  if ($('#dPeriod')) $('#dPeriod').value = periodMode;
+  if ($('#customDateBar')) $('#customDateBar').hidden = periodMode !== 'custom';
+  if ($('#dDateStart')) $('#dDateStart').value = customStart;
+  if ($('#dDateEnd')) $('#dDateEnd').value = customEnd;
+  if ($('#dUnitFilter')) $('#dUnitFilter').value = selectedUnit;
+  if ($('#dKatDetail')) $('#dKatDetail').value = selectedKatDetail;
+
   renderDash();
   $('#dPeriod').onchange = e => {
     periodMode = e.target.value;
+    dashFilters.periodMode = periodMode;
     const bar = $('#customDateBar');
     if (bar) bar.hidden = periodMode !== 'custom';
     renderDash();
@@ -2980,12 +2998,24 @@ function dashView() {
       customStart = s;
       customEnd = e;
       periodMode = 'custom';
+      dashFilters.customStart = customStart;
+      dashFilters.customEnd = customEnd;
+      dashFilters.periodMode = 'custom';
       renderDash();
     };
   }
-  $('#dUnitFilter').onchange = e => { selectedUnit = e.target.value; renderDash(); };
+  $('#dUnitFilter').onchange = e => {
+    selectedUnit = e.target.value;
+    dashFilters.selectedUnit = selectedUnit;
+    renderDash();
+  };
 
-  $('#dKatDetail').onchange = e => { selectedKatDetail = e.target.value; renderDash(); };
+  $('#dKatDetail').onchange = e => {
+    selectedKatDetail = e.target.value;
+    dashFilters.selectedKatDetail = selectedKatDetail;
+    renderDash();
+  };
+
   $('#btnToggleInsp').onclick = () => { showAllInspector = !showAllInspector; renderDash(); };
   $('#btnToggleResp').onclick = () => { showAllResponder = !showAllResponder; renderDash(); };
 
