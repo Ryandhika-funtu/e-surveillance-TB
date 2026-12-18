@@ -3830,24 +3830,31 @@ function autoEmailView() {
             <input id="aeNewUic" maxlength="3" placeholder="MISAL: TU / TB">
           </label>
 
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px">
-            <label style="margin-bottom:0">Input Email TO <small style="color:var(--muted);font-weight:500">(Tekan Spasi untuk submit)</small>
-              <div class="row" style="margin-top:5px;margin-bottom:0">
-                <input id="aeNewToEmail" class="no-upper" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="nama@gmf-aeroasia.co.id" style="flex:1">
-                <button type="button" class="p" id="btnAeAddTo" style="width:auto;padding:0 14px">${ICO.plus}<span>TO</span></button>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px">
+            <div style="display:flex;flex-direction:column;gap:5px">
+              <span style="font-size:12px;font-weight:700;color:var(--ink)">Input Email TO <small style="color:var(--muted);font-weight:500">(Ketik <b>@</b> otomatis @gmf-aeroasia.co.id, tekan <b>Spasi</b> untuk lock)</small></span>
+              <div class="row" style="margin:0;align-items:flex-start;gap:6px">
+                <div class="ae-chip-box" id="aeToChipBox" style="flex:1">
+                  <input id="aeNewToEmail" class="no-upper ae-chip-input" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="nama@">
+                </div>
+                <button type="button" class="p" id="btnAeAddTo" style="width:auto;height:42px;padding:0 14px;flex-shrink:0">${ICO.plus}<span>TO</span></button>
               </div>
-            </label>
+            </div>
 
-            <label style="margin-bottom:0">Input Email CC <small style="color:var(--muted);font-weight:500">(Tekan Spasi untuk submit)</small>
-              <div class="row" style="margin-top:5px;margin-bottom:0">
-                <input id="aeNewCcEmail" class="no-upper" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="nama@gmf-aeroasia.co.id" style="flex:1">
-                <button type="button" class="s" id="btnAeAddCc" style="width:auto;padding:0 14px">${ICO.plus}<span>CC</span></button>
+            <div style="display:flex;flex-direction:column;gap:5px">
+              <span style="font-size:12px;font-weight:700;color:var(--ink)">Input Email CC <small style="color:var(--muted);font-weight:500">(Ketik <b>@</b> otomatis @gmf-aeroasia.co.id, tekan <b>Spasi</b> untuk lock)</small></span>
+              <div class="row" style="margin:0;align-items:flex-start;gap:6px">
+                <div class="ae-chip-box" id="aeCcChipBox" style="flex:1">
+                  <input id="aeNewCcEmail" class="no-upper ae-chip-input" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="nama@">
+                </div>
+                <button type="button" class="s" id="btnAeAddCc" style="width:auto;height:42px;padding:0 14px;flex-shrink:0">${ICO.plus}<span>CC</span></button>
               </div>
-            </label>
+            </div>
           </div>
           <small style="display:block;color:var(--muted);margin-top:8px">
-            Spasi tidak diizinkan di dalam alamat email. Setiap menekan <b>Spasi</b> (atau paste banyak email), sistem otomatis memisahkan dan memasukkannya satu per satu ke daftar di bawah.
+            Ketik username lalu <b>@</b> untuk mengisi domain otomatis. Tekan <b>Spasi</b> untuk mengunci email menjadi tag, lalu ulangi untuk email lain. Klik tombol <b>+ TO</b> / <b>+ CC</b> untuk memasukkan semuanya ke UIC di atas.
           </small>
+
         </div>
 
 
@@ -3909,70 +3916,121 @@ function autoEmailView() {
       e.target.value = e.target.value.replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3);
     };
 
-    const addEmailItems = (type, inputEl) => {
-      const uic = $('#aeNewUic').value.trim().toUpperCase();
-      const raw = inputEl.value;
-      const tokens = raw.split(/[\s,;]+/).map(x => x.trim().toLowerCase()).filter(Boolean);
+    const DOMAIN_GMF = '@gmf-aeroasia.co.id';
+    const pendingChips = { TO: [], CC: [] };
+
+    const renderChips = (type, boxEl, inpEl) => {
+      boxEl.querySelectorAll('.ae-chip').forEach(el => el.remove());
+      pendingChips[type].forEach((email, idx) => {
+        const chip = document.createElement('span');
+        chip.className = 'ae-chip' + (type === 'CC' ? ' cc' : '');
+        chip.innerHTML = `${esc(email)} <button type="button" class="ae-chip-x" title="Hapus">&times;</button>`;
+        chip.querySelector('.ae-chip-x').onclick = e => {
+          e.stopPropagation();
+          pendingChips[type].splice(idx, 1);
+          renderChips(type, boxEl, inpEl);
+          inpEl.focus();
+        };
+        boxEl.insertBefore(chip, inpEl);
+      });
+    };
+
+    const normalizeGmfEmail = raw => {
+      let s = String(raw || '').trim().toLowerCase();
+      if (!s) return '';
+      if (s.endsWith('@')) s += 'gmf-aeroasia.co.id';
+      return s;
+    };
+
+    const lockToChips = (type, boxEl, inpEl) => {
+      const tokens = inpEl.value.split(/[\s,;]+/).map(normalizeGmfEmail).filter(Boolean);
       if (!tokens.length) {
-        inputEl.value = '';
+        inpEl.value = '';
+        return;
+      }
+      const invalid = [];
+      tokens.forEach(email => {
+        if (!/^[^\s@]+@gmf-aeroasia\.co\.id$/i.test(email)) {
+          invalid.push(email);
+          return;
+        }
+        if (!pendingChips[type].includes(email)) {
+          pendingChips[type].push(email);
+        }
+      });
+      renderChips(type, boxEl, inpEl);
+      if (invalid.length) {
+        toast(`Email wajib @gmf-aeroasia.co.id: ${invalid.join(', ')}`);
+        inpEl.value = invalid.join(' ');
+      } else {
+        inpEl.value = '';
+      }
+    };
+
+    const commitChipsToRecipients = (type, boxEl, inpEl) => {
+      if (inpEl.value.trim()) lockToChips(type, boxEl, inpEl);
+      const uic = $('#aeNewUic').value.trim().toUpperCase();
+      if (!pendingChips[type].length) {
+        toast(`Ketik email ${type} lalu tekan Spasi terlebih dahulu`);
+        inpEl.focus();
         return;
       }
       if (!/^[A-Z]{2,3}$/.test(uic)) {
         toast('Isi UIC terlebih dahulu (2 atau 3 huruf)');
-        inputEl.value = tokens[tokens.length - 1];
         $('#aeNewUic').focus();
         return;
       }
-
       let added = 0;
-      const invalid = [];
-      tokens.forEach(email => {
-        if (!/@gmf-aeroasia\.co\.id$/i.test(email)) {
-          invalid.push(email);
-          return;
-        }
+      pendingChips[type].forEach(email => {
         const exists = recipients.some(r => r.type === type && r.uic === uic && r.email === email);
         if (!exists) {
           recipients.push({ type, uic, email });
           added++;
         }
       });
-
-      if (added > 0) {
-        renderRecs();
-        toast(`${added} email ${type} ditambahkan — klik "Simpan Pengaturan"`);
-      }
-      if (invalid.length) {
-        toast(`Email wajib @gmf-aeroasia.co.id: ${invalid.join(', ')}`);
-        inputEl.value = invalid.join('');
-      } else {
-        inputEl.value = '';
-      }
+      pendingChips[type] = [];
+      renderChips(type, boxEl, inpEl);
+      renderRecs();
+      toast(`${added} email ${type} ditambahkan ke ${uic} — klik "Simpan Pengaturan"`);
     };
 
-    const bindEmailLimiter = (inputSel, btnSel, type) => {
-      const inp = $(inputSel);
+    const bindChipInput = (boxSel, inpSel, btnSel, type) => {
+      const box = $(boxSel);
+      const inp = $(inpSel);
       const btn = $(btnSel);
-      if (!inp) return;
+      if (!box || !inp) return;
+
+      box.onclick = () => inp.focus();
 
       inp.addEventListener('keydown', e => {
         if (e.key === ' ' || e.key === 'Enter' || e.key === ',' || e.key === ';') {
           e.preventDefault();
-          addEmailItems(type, inp);
+          lockToChips(type, box, inp);
+        } else if (e.key === 'Backspace' && !inp.value && pendingChips[type].length) {
+          pendingChips[type].pop();
+          renderChips(type, box, inp);
         }
       });
 
       inp.addEventListener('input', () => {
+        // Auto-complete ketika user mengetik '@' di akhir username
+        if (inp.value.endsWith('@') && !inp.value.slice(0, -1).includes('@')) {
+          const val = inp.value;
+          inp.value = val + 'gmf-aeroasia.co.id';
+          inp.setSelectionRange(val.length, inp.value.length);
+          return;
+        }
         if (/[\s,;]+/.test(inp.value)) {
-          addEmailItems(type, inp);
+          lockToChips(type, box, inp);
         }
       });
 
-      if (btn) btn.onclick = () => addEmailItems(type, inp);
+      if (btn) btn.onclick = () => commitChipsToRecipients(type, box, inp);
     };
 
-    bindEmailLimiter('#aeNewToEmail', '#btnAeAddTo', 'TO');
-    bindEmailLimiter('#aeNewCcEmail', '#btnAeAddCc', 'CC');
+    bindChipInput('#aeToChipBox', '#aeNewToEmail', '#btnAeAddTo', 'TO');
+    bindChipInput('#aeCcChipBox', '#aeNewCcEmail', '#btnAeAddCc', 'CC');
+
 
     const collectCfg = () => ({
       enabled: $('#aeEnabled').checked,
