@@ -3023,12 +3023,15 @@ function dashView() {
     $('#dashPpt').onclick = () => run(async () => {
       try {
         const pSel = $('#dPeriod');
-        const periodLabel = pSel && pSel.options[pSel.selectedIndex] ? pSel.options[pSel.selectedIndex].text : 'SEMUA DATA';
+        const pText = pSel && pSel.options[pSel.selectedIndex] ? pSel.options[pSel.selectedIndex].text : 'SEMUA DATA';
+        const unitLabel = selectedUnit && selectedUnit !== 'ALL' ? `UNIT: ${selectedUnit}` : 'SEMUA UNIT';
+        const periodLabel = `${pText} | ${unitLabel}`;
         toast('Menyusun Executive Summary PDF...');
         const res = await api('generate_ppt', {
           ids: lastFilteredRows.map(x => x.id),
           periodLabel
         });
+
         const bin = atob(res.base64);
         const bytes = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
