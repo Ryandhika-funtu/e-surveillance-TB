@@ -1646,7 +1646,7 @@ function listView() {
                 const clickable = canInteractOpen && f.status === 'OPEN';
                 const itemCls = getItemBadgeClass(f.item);
                 return `
-                  <tr class="${clickable ? 'can-click' : ''}" data-open-id="${clickable ? esc(f.id) : ''}">
+                  <tr class="${f.status === 'CLOSED' ? 'row-closed' : ''} ${clickable ? 'can-click' : ''}" data-open-id="${clickable ? esc(f.id) : ''}">
                     ${canRespond ? `<td style="text-align:center">${f.status === 'OPEN' ? `<input type="checkbox" class="sel-f" data-id="${esc(f.id)}" ${selectedIds.has(f.id) ? 'checked' : ''}>` : ''}</td>` : ''}
                     <td>
                       <b style="color:var(--navy)">${esc(f.id)}</b><br>
