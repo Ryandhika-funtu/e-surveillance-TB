@@ -139,9 +139,11 @@ let dashFilters = {
   periodMode: 'all',
   customStart: '',
   customEnd: '',
+  selectedScope: 'TB', // default: 'TB' | 'NON-TB' | 'ALL'
   selectedUnit: 'ALL',
   selectedKatDetail: 'ALL'
 };
+
 
 
 
@@ -1836,8 +1838,10 @@ function dashView() {
   let periodMode = dashFilters.periodMode || 'all';
   let customStart = dashFilters.customStart || today;
   let customEnd = dashFilters.customEnd || today;
+  let selectedScope = dashFilters.selectedScope || 'TB';
   let selectedUnit = dashFilters.selectedUnit || 'ALL';
   let selectedKatDetail = dashFilters.selectedKatDetail || 'ALL';
+
 
 
   let showAllInspector = false;
@@ -2006,8 +2010,16 @@ function dashView() {
 
       </div>
 
+      <div class="dash-scope-bar" id="dScopeBar">
+        <span class="scope-label">Cakupan Data:</span>
+        <button type="button" class="scope-btn ${selectedScope === 'TB' ? 'active' : ''}" data-scope="TB">UNIT TB</button>
+        <button type="button" class="scope-btn ${selectedScope === 'NON-TB' ? 'active' : ''}" data-scope="NON-TB">NON-TB</button>
+        <button type="button" class="scope-btn ${selectedScope === 'ALL' ? 'active' : ''}" data-scope="ALL">ALL DATA</button>
+      </div>
+
       <div class="dash-filter-bar">
         <select id="dPeriod" aria-label="Filter Periode">
+
           <option value="all" selected>PERIODE: SEMUA DATA</option>
           <option value="today">HARI INI (${fmtDateEn(today)})</option>
           <option value="week">WEEK (MINGGU INI)</option>
@@ -2111,10 +2123,37 @@ function dashView() {
 
   const renderDash = () => {
     const repInfo = computeRepetitiveAnalysis(state.findings);
+    const isTbUnit = u => String(u || '').trim().toUpperCase().startsWith('TB');
+
+    // Sync tombol aktif scope
+    document.querySelectorAll('#dScopeBar .scope-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.scope === selectedScope);
+    });
+
+    // Update isi dropdown UNIT (UIC) mengikuti scope yang dipilih
+    const scopedUnits = allUnits.filter(u => {
+      if (selectedScope === 'TB') return isTbUnit(u);
+      if (selectedScope === 'NON-TB') return !isTbUnit(u);
+      return true;
+    });
+    const uSelEl = $('#dUnitFilter');
+    if (uSelEl) {
+      const allLabel = selectedScope === 'TB'
+        ? 'UNIT (UIC): SEMUA TB'
+        : selectedScope === 'NON-TB'
+          ? 'UNIT (UIC): SEMUA NON-TB'
+          : 'UNIT (UIC): SEMUA UNIT';
+      uSelEl.innerHTML = `<option value="ALL">${allLabel}</option>` +
+        scopedUnits.map(u => `<option value="${esc(u)}" ${selectedUnit === u ? 'selected' : ''}>UNIT: ${esc(u)}</option>`).join('');
+      uSelEl.value = selectedUnit;
+    }
 
     const rows = state.findings.filter(f => {
       const sIso = parseIsoDate(f.sdate);
-      if (selectedUnit !== 'ALL' && String(f.uic || '').toUpperCase() !== selectedUnit) return false;
+      const uicUp = String(f.uic || '').trim().toUpperCase();
+      if (selectedScope === 'TB' && !isTbUnit(uicUp)) return false;
+      if (selectedScope === 'NON-TB' && isTbUnit(uicUp)) return false;
+      if (selectedUnit !== 'ALL' && uicUp !== selectedUnit) return false;
       if (periodMode === 'today' && sIso !== today) return false;
       if (periodMode === 'week' && !(sIso >= wkStart && sIso <= wkEnd)) return false;
       if (periodMode === 'month' && !sIso.startsWith(curMonth)) return false;
@@ -2127,6 +2166,7 @@ function dashView() {
     });
 
     lastFilteredRows = rows;
+
 
     const unitSelEl = $('#dUnitFilter');
     if (unitSelEl) {
@@ -3034,11 +3074,24 @@ function dashView() {
       renderDash();
     };
   }
+  document.querySelectorAll('#dScopeBar .scope-btn').forEach(btn => {
+    btn.onclick = () => {
+      const next = btn.dataset.scope;
+      if (next === selectedScope) return;
+      selectedScope = next;
+      selectedUnit = 'ALL'; // reset pilihan unit saat ganti cakupan data
+      dashFilters.selectedScope = selectedScope;
+      dashFilters.selectedUnit = 'ALL';
+      renderDash();
+    };
+  });
+
   $('#dUnitFilter').onchange = e => {
     selectedUnit = e.target.value;
     dashFilters.selectedUnit = selectedUnit;
     renderDash();
   };
+
   if ($('#btnClearUnitFilter')) {
     $('#btnClearUnitFilter').onclick = () => {
       selectedUnit = 'ALL';
